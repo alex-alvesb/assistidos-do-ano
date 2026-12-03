@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "requirements.txt"
+      - ".github/workflows/ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  testar:
+    name: Lint, validação e build da imagem
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt ruff
+
+      - name: Lint (ruff)
+        run: ruff check app gerador scripts
+
+      - name: Validar YAMLs
+        run: python scripts/validar.py
+
+      - name: Build da imagem Docker
+        run: docker build -f app/Dockerfile -t assistidos-cadastro:ci .

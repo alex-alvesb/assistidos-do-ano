@@ -1,0 +1,14 @@
+services:
+  cadastro:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+    container_name: assistidos-cadastro
+    ports:
+      - "8080:8080"
+    env_file: .env
+    # roda com o seu usuário para os arquivos criados não ficarem como root
+    user: "${UID:-1000}:${GID:-1000}"
+    volumes:
+      - .:/repo
+    restart: unless-stopped

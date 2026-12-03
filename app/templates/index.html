@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistidos do ano — cadastrar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topo">
+  <div class="marca">Assistidos <span>do ano</span></div>
+  <div class="status mono">
+    <span>localhost:8080</span>
+    {% if publicar %}<span class="tag">publicar: ligado</span>{% else %}<span class="tag tag-off">publicar: desligado</span>{% endif %}
+  </div>
+</header>
+
+<main class="layout">
+  <section class="form">
+    <div>
+      <div class="mono destaque">// novo registro</div>
+      <h1>Novo assistido</h1>
+    </div>
+
+    {% if not token_ok %}
+    <p class="alerta">TMDB_TOKEN não encontrado. Preencha o arquivo .env e reinicie.</p>
+    {% endif %}
+
+    <div class="campo">
+      <label for="busca" class="rotulo">Buscar título (TMDB)</label>
+      <input id="busca" type="search" autocomplete="off" placeholder="ex.: akira, ruptura, arcane">
+      <div id="resultados" class="resultados" hidden></div>
+    </div>
+
+    <div class="campo">
+      <span class="rotulo">Tipo</span>
+      <div class="pills" id="tipos">
+        <button type="button" data-tipo="filme">Filme</button>
+        <button type="button" data-tipo="serie">Série</button>
+        <button type="button" data-tipo="anime">Anime</button>
+        <button type="button" data-tipo="animacao">Animação</button>
+      </div>
+    </div>
+
+    <div class="campo">
+      <span class="rotulo">Nota · <span id="nota-txt">—</span>/10</span>
+      <div class="notas" id="notas"></div>
+    </div>
+
+    <div class="grade2">
+      <div class="campo">
+        <label for="data" class="rotulo">Assistido em</label>
+        <input id="data" type="date" value="{{ hoje }}">
+      </div>
+      <div class="campo">
+        <label for="temporada" class="rotulo">Temporada (série/anime)</label>
+        <input id="temporada" type="number" min="1" placeholder="—">
+      </div>
+    </div>
+
+    <div class="campo">
+      <label for="comentario" class="rotulo">Comentário curto</label>
+      <textarea id="comentario" rows="3" maxlength="600"></textarea>
+    </div>
+
+    <div class="acoes">
+      <button id="salvar" class="btn-principal" type="button">Salvar &amp; publicar →</button>
+      <button id="limpar" class="btn-sec mono" type="button">limpar</button>
+    </div>
+    <p id="mensagem" class="mensagem mono" role="status"></p>
+  </section>
+
+  <aside class="lado">
+    <div class="rotulo">Como vai ficar no site</div>
+    <article class="card">
+      <div class="capa" id="capa">
+        <span class="capa-vazia mono">escolha um título</span>
+        <div class="capa-rodape">
+          <span class="selo mono" id="prev-tipo">—</span>
+          <span class="nota-grande" id="prev-nota">–</span>
+        </div>
+      </div>
+      <div class="card-corpo">
+        <div class="mono cinza" id="prev-meta">—</div>
+        <div class="card-titulo" id="prev-titulo">—</div>
+        <div class="card-texto" id="prev-comentario"></div>
+      </div>
+    </article>
+  </aside>
+</main>
+
+<script>
+const estado = { item: null, tipo: null, nota: null };
+const $ = (id) => document.getElementById(id);
+const ROTULO = { filme: "FILME", serie: "SÉRIE", anime: "ANIME", animacao: "ANIMAÇÃO" };
+
+// Botões de nota 0–10
+for (let n = 0; n <= 10; n++) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = n; b.dataset.nota = n;
+  b.setAttribute("aria-label", "Nota " + n);
+  b.onclick = () => { estado.nota = n; atualizar(); };
+  $("notas").appendChild(b);
+}
+document.querySelectorAll("#tipos button").forEach(b =>
+  b.onclick = () => { estado.tipo = b.dataset.tipo; atualizar(); });
+
+// Busca com espera de 350 ms entre teclas
+let espera;
+$("busca").addEventListener("input", (e) => {
+  clearTimeout(espera);
+  const q = e.target.value.trim();
+  if (q.length < 2) { $("resultados").hidden = true; return; }
+  espera = setTimeout(() => buscar(q), 350);
+});
+
+async function buscar(q) {
+  const r = await fetch("/api/buscar?q=" + encodeURIComponent(q));
+  const dados = await r.json();
+  const box = $("resultados");
+  box.innerHTML = "";
+  if (dados.erro) { box.textContent = dados.erro; box.hidden = false; return; }
+  if (!dados.length) { box.textContent = "Nada encontrado."; box.hidden = false; return; }
+  dados.forEach(item => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "resultado";
+    const img = document.createElement("span");
+    img.className = "mini";
+    if (item.capa) img.style.backgroundImage = `url(${item.capa.replace("/w500/", "/w92/")})`;
+    const txt = document.createElement("span");
+    txt.innerHTML = `<strong></strong><small class="mono"></small>`;
+    txt.querySelector("strong").textContent = item.titulo;
+    txt.querySelector("small").textContent =
+      [item.ano, item.tmdb_tipo === "tv" ? "série" : "filme", item.titulo_original !== item.titulo ? item.titulo_original : null]
+        .filter(Boolean).join(" · ");
+    b.append(img, txt);
+    b.onclick = () => escolher(item);
+    box.appendChild(b);
+  });
+  box.hidden = false;
+}
+
+function escolher(item) {
+  estado.item = item;
+  estado.tipo = item.tipo;
+  $("busca").value = item.titulo;
+  $("resultados").hidden = true;
+  atualizar();
+}
+
+function atualizar() {
+  const { item, tipo, nota } = estado;
+  document.querySelectorAll("#tipos button").forEach(b =>
+    b.classList.toggle("ativo", b.dataset.tipo === tipo));
+  document.querySelectorAll("#notas button").forEach(b =>
+    b.classList.toggle("ativo", nota !== null && +b.dataset.nota <= nota && +b.dataset.nota > 0));
+  $("nota-txt").textContent = nota ?? "—";
+  $("prev-nota").textContent = nota ?? "–";
+  $("prev-tipo").textContent = tipo ? ROTULO[tipo] : "—";
+  $("prev-titulo").textContent = item ? item.titulo : "—";
+  $("prev-meta").textContent = item ? [item.ano, item.titulo_original].filter(Boolean).join(" · ") : "—";
+  $("prev-comentario").textContent = $("comentario").value;
+  const capa = $("capa");
+  capa.style.backgroundImage = item && item.capa ? `url(${item.capa})` : "";
+  capa.classList.toggle("com-capa", !!(item && item.capa));
+}
+$("comentario").addEventListener("input", atualizar);
+
+function limpar() {
+  Object.assign(estado, { item: null, tipo: null, nota: null });
+  ["busca", "temporada", "comentario"].forEach(id => $(id).value = "");
+  atualizar();
+}
+$("limpar").onclick = () => { limpar(); $("mensagem").textContent = ""; };
+
+$("salvar").onclick = async () => {
+  const msg = $("mensagem");
+  if (!estado.item) { msg.textContent = "Escolha um título na busca."; return; }
+  if (!estado.tipo) { msg.textContent = "Escolha o tipo."; return; }
+  if (estado.nota === null) { msg.textContent = "Dê uma nota."; return; }
+  $("salvar").disabled = true;
+  msg.textContent = "salvando...";
+  const corpo = { ...estado.item, tipo: estado.tipo, nota: estado.nota,
+    assistido_em: $("data").value, temporada: $("temporada").value || null,
+    comentario: $("comentario").value };
+  try {
+    const r = await fetch("/api/salvar", { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+    const d = await r.json();
+    if (!r.ok) msg.textContent = "Erro: " + d.erro;
+    else if (d.publicado) { msg.textContent = `✓ ${d.arquivo} publicado (commit ${d.commit}). O site atualiza em ~1 min.`; limpar(); }
+    else if (d.aviso) msg.textContent = "⚠ " + d.aviso;
+    else { msg.textContent = `✓ ${d.arquivo} salvo (publicação desligada).`; limpar(); }
+  } catch (e) {
+    msg.textContent = "Erro de conexão com o app.";
+  } finally {
+    $("salvar").disabled = false;
+  }
+};
+atualizar();
+</script>
+</body>
+</html>

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistidos do ano · {{ ano }}</title>
+<meta name="description" content="Filmes, séries, animes e animações que assisti em {{ ano }}, com nota.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--preto:#0D0D0D;--painel:#161616;--borda:#2A2A2A;--texto:#EDEBE6;--cinza:#9A9893;--lima:#C8FF2E}
+*{box-sizing:border-box}
+body{margin:0;background:var(--preto);color:var(--texto);font-family:Inter,sans-serif}
+a{color:var(--texto)}a:hover{color:var(--lima)}
+.mono{font-family:"JetBrains Mono",monospace}
+.faixa{background:var(--lima);color:var(--preto);font-size:12px;font-weight:600;padding:8px 32px;display:flex;flex-wrap:wrap;gap:24px}
+.wrap{max-width:1280px;margin:0 auto;padding:0 32px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;padding-top:28px}
+.marca{font-family:Anton,sans-serif;font-size:26px;letter-spacing:1px;text-transform:uppercase;text-decoration:none}
+.marca span{color:var(--lima)}
+nav{display:flex;flex-wrap:wrap;gap:20px;font-size:13px}
+nav a.atual{color:var(--lima)}
+.hero{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-end;padding:40px 0 32px}
+.hero>div:first-child{flex:999 1 520px;min-width:0}
+h1{margin:8px 0 0;font-family:Anton,sans-serif;font-weight:400;font-size:clamp(64px,12vw,168px);line-height:.85;text-transform:uppercase}
+h1 span{color:var(--lima)}
+.prompt{font-size:13px;color:var(--cinza)}
+.stats{flex:1 1 280px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stat{border:1px solid var(--borda);padding:16px}
+.stat b{display:block;font-family:Anton,sans-serif;font-weight:400;font-size:40px}
+.stat small{font-size:11px;color:var(--cinza)}
+.stat.destaque{background:var(--lima);color:var(--preto);border-color:var(--lima)}
+.stat.destaque small{color:var(--preto)}
+.filtros{display:flex;flex-wrap:wrap;gap:8px;padding:16px 0;border-top:3px solid var(--texto);font-size:13px}
+.filtros button{min-height:44px;padding:0 16px;background:transparent;color:var(--texto);border:1px solid var(--borda);font:inherit;text-transform:uppercase;cursor:pointer}
+.filtros button.ativo{background:var(--texto);color:var(--preto)}
+.filtros .espaco{flex:1}
+.grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:24px 20px;padding-bottom:56px}
+.item{display:flex;flex-direction:column;gap:8px}
+.capa{aspect-ratio:2/3;background:#1C1C1C center/cover;display:flex;flex-direction:column;justify-content:flex-end;padding:10px}
+.capa .linha{display:flex;justify-content:space-between;align-items:flex-end}
+.selo{background:var(--preto);font-size:11px;padding:3px 6px}
+.nota{background:var(--preto);color:var(--lima);font-family:Anton,sans-serif;font-size:40px;line-height:1;padding:2px 10px}
+.meta{font-size:11px;color:var(--cinza)}
+.titulo{font-family:Anton,sans-serif;font-size:22px;line-height:1.05;text-transform:uppercase}
+.comentario{font-size:13px;line-height:1.45;color:#C9C7C2;margin:0}
+.vazio{color:var(--cinza);padding:40px 0}
+footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;padding:24px 32px;display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="faixa mono"><span>● atualizado em {{ atualizado }}</span><span>filmes · séries · animes · animações</span></div>
+<div class="wrap">
+  <header>
+    <a class="marca" href="{{ raiz }}">Assistidos <span>do ano</span></a>
+    <nav class="mono">
+      {% for a in anos %}<a href="{{ raiz }}{{ a }}/" class="{{ 'atual' if a == ano }}">{{ a }}</a>{% endfor %}
+    </nav>
+  </header>
+
+  <section class="hero">
+    <div>
+      <div class="prompt mono">alex@assistidos:~$ ls {{ ano }}/</div>
+      <h1>Assistidos<br><span>{{ ano }}</span></h1>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>{{ stats.filme }}</b><small class="mono">FILMES</small></div>
+      <div class="stat"><b>{{ stats.serie }}</b><small class="mono">SÉRIES</small></div>
+      <div class="stat"><b>{{ stats.anime }}</b><small class="mono">ANIMES + ANIMAÇÕES</small></div>
+      <div class="stat destaque"><b>{{ stats.media }}</b><small class="mono">NOTA MÉDIA</small></div>
+    </div>
+  </section>
+
+  <div class="filtros mono" role="toolbar" aria-label="Filtros">
+    <button class="ativo" data-filtro="todos">Tudo</button>
+    <button data-filtro="filme">Filmes</button>
+    <button data-filtro="serie">Séries</button>
+    <button data-filtro="anime">Animes</button>
+    <button data-filtro="animacao">Animações</button>
+    <span class="espaco"></span>
+    <button data-ordem="data" class="ativo">Mais recentes</button>
+    <button data-ordem="nota">Maior nota</button>
+  </div>
+
+  {% if itens %}
+  <div class="grade" id="grade">
+    {% for i in itens %}
+    <article class="item" data-tipo="{{ i.tipo }}" data-nota="{{ i.nota }}" data-data="{{ i.assistido_em }}">
+      <div class="capa" {% if i.capa %}style="background-image:url('{{ i.capa }}')"{% endif %} role="img" aria-label="Capa de {{ i.titulo }}">
+        <div class="linha"><span class="selo mono">{{ i.rotulo | upper }}{% if i.temporada %} · T{{ i.temporada }}{% endif %}</span><span class="nota">{{ i.nota }}</span></div>
+      </div>
+      <div class="meta mono">{{ i.numero }}{% if i.ano %} · {{ i.ano }}{% endif %}</div>
+      <div class="titulo">{{ i.titulo }}</div>
+      {% if i.comentario %}<p class="comentario">{{ i.comentario }}</p>{% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="vazio mono">Nada registrado em {{ ano }} ainda.</p>
+  {% endif %}
+</div>
+<footer class="mono">
+  <span>Capas e dados: TMDB. Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB.</span>
+  <span>gerado via GitHub Actions</span>
+</footer>
+<script>
+const grade = document.getElementById("grade");
+document.querySelectorAll("[data-filtro]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("[data-filtro]").forEach(x => x.classList.toggle("ativo", x === b));
+  grade?.querySelectorAll(".item").forEach(it =>
+    it.hidden = b.dataset.filtro !== "todos" && it.dataset.tipo !== b.dataset.filtro);
+});
+document.querySelectorAll("[data-ordem]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("[data-ordem]").forEach(x => x.classList.toggle("ativo", x === b));
+  if (!grade) return;
+  const campo = b.dataset.ordem;
+  [...grade.children].sort((a, z) => campo === "nota"
+      ? z.dataset.nota - a.dataset.nota
+      : z.dataset.data.localeCompare(a.dataset.data))
+    .forEach(el => grade.appendChild(el));
+});
+</script>
+</body>
+</html>
