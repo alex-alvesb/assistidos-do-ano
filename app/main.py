@@ -98,9 +98,10 @@ def montar_review(d: dict) -> dict:
     tipo = d.get("tipo")
     if tipo not in TIPOS:
         raise ValueError("Tipo inválido.")
-    nota = int(d.get("nota", -1))
-    if not 0 <= nota <= 10:
-        raise ValueError("A nota precisa ser de 0 a 10.")
+    nota = float(d.get("nota", -1))
+    if not 0 <= nota <= 10 or not (nota * 4).is_integer():
+        raise ValueError("A nota precisa ser de 0 a 10, de 0,25 em 0,25.")
+    nota = int(nota) if nota.is_integer() else nota
     titulo = (d.get("titulo") or "").strip()
     if not titulo:
         raise ValueError("Escolha um título.")
@@ -143,7 +144,8 @@ def publicar(arquivo: Path, review: dict) -> str:
         raise RuntimeError("GITHUB_REPO e GITHUB_TOKEN precisam estar no .env")
     remoto = f"https://x-access-token:{GITHUB_TOKEN}@github.com/{GITHUB_REPO}.git"
     git("add", str(arquivo.relative_to(REPO_DIR)))
-    git("commit", "-m", f"assistido: {review['titulo']} ({review['nota']}/10)")
+    nota_txt = f"{review['nota']:g}".replace(".", ",")
+    git("commit", "-m", f"assistido: {review['titulo']} ({nota_txt}/10)")
     git("pull", "--rebase", remoto, "main")
     git("push", remoto, "HEAD:main")
     return git("rev-parse", "--short", "HEAD").strip()

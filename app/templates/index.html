@@ -47,6 +47,12 @@
     <div class="campo">
       <span class="rotulo">Nota · <span id="nota-txt">—</span>/10</span>
       <div class="notas" id="notas"></div>
+      <div class="pills fracoes" id="fracoes" role="group" aria-label="Fração da nota">
+        <button type="button" data-frac="0">,00</button>
+        <button type="button" data-frac="0.25">,25</button>
+        <button type="button" data-frac="0.5">,50</button>
+        <button type="button" data-frac="0.75">,75</button>
+      </div>
     </div>
 
     <div class="grade2">
@@ -92,7 +98,10 @@
 </main>
 
 <script>
-const estado = { item: null, tipo: null, nota: null };
+const estado = { item: null, tipo: null, nota: null, frac: 0 };
+// nota final = parte inteira + fração (10 não tem fração)
+const notaFinal = () => estado.nota === null ? null : estado.nota + (estado.nota === 10 ? 0 : estado.frac);
+const notaTxt = (n) => n === null ? "—" : String(n).replace(".", ",");
 const $ = (id) => document.getElementById(id);
 const ROTULO = { filme: "FILME", serie: "SÉRIE", anime: "ANIME", animacao: "ANIMAÇÃO" };
 
@@ -104,6 +113,8 @@ for (let n = 0; n <= 10; n++) {
   b.onclick = () => { estado.nota = n; atualizar(); };
   $("notas").appendChild(b);
 }
+document.querySelectorAll("#fracoes button").forEach(b =>
+  b.onclick = () => { estado.frac = +b.dataset.frac; atualizar(); });
 document.querySelectorAll("#tipos button").forEach(b =>
   b.onclick = () => { estado.tipo = b.dataset.tipo; atualizar(); });
 
@@ -151,13 +162,18 @@ function escolher(item) {
 }
 
 function atualizar() {
-  const { item, tipo, nota } = estado;
+  const { item, tipo } = estado;
+  const nota = notaFinal();
   document.querySelectorAll("#tipos button").forEach(b =>
     b.classList.toggle("ativo", b.dataset.tipo === tipo));
   document.querySelectorAll("#notas button").forEach(b =>
     b.classList.toggle("ativo", nota !== null && +b.dataset.nota <= nota && +b.dataset.nota > 0));
-  $("nota-txt").textContent = nota ?? "—";
-  $("prev-nota").textContent = nota ?? "–";
+  document.querySelectorAll("#fracoes button").forEach(b => {
+    b.classList.toggle("ativo", estado.nota !== 10 && +b.dataset.frac === estado.frac);
+    b.disabled = estado.nota === 10;
+  });
+  $("nota-txt").textContent = notaTxt(nota);
+  $("prev-nota").textContent = nota === null ? "–" : notaTxt(nota);
   $("prev-tipo").textContent = tipo ? ROTULO[tipo] : "—";
   $("prev-titulo").textContent = item ? item.titulo : "—";
   $("prev-meta").textContent = item ? [item.ano, item.titulo_original].filter(Boolean).join(" · ") : "—";
@@ -169,7 +185,7 @@ function atualizar() {
 $("comentario").addEventListener("input", atualizar);
 
 function limpar() {
-  Object.assign(estado, { item: null, tipo: null, nota: null });
+  Object.assign(estado, { item: null, tipo: null, nota: null, frac: 0 });
   ["busca", "temporada", "comentario"].forEach(id => $(id).value = "");
   atualizar();
 }
@@ -179,10 +195,10 @@ $("salvar").onclick = async () => {
   const msg = $("mensagem");
   if (!estado.item) { msg.textContent = "Escolha um título na busca."; return; }
   if (!estado.tipo) { msg.textContent = "Escolha o tipo."; return; }
-  if (estado.nota === null) { msg.textContent = "Dê uma nota."; return; }
+  if (notaFinal() === null) { msg.textContent = "Dê uma nota."; return; }
   $("salvar").disabled = true;
   msg.textContent = "salvando...";
-  const corpo = { ...estado.item, tipo: estado.tipo, nota: estado.nota,
+  const corpo = { ...estado.item, tipo: estado.tipo, nota: notaFinal(),
     assistido_em: $("data").value, temporada: $("temporada").value || null,
     comentario: $("comentario").value };
   try {

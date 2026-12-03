@@ -58,3 +58,6 @@ input:focus, textarea:focus { outline: none; border-color: var(--lima); }
 .card-corpo { padding: 16px; display: flex; flex-direction: column; gap: 6px; }
 .card-titulo { font-family: Anton, sans-serif; font-size: 32px; line-height: 1; text-transform: uppercase; }
 .card-texto { font-size: 14px; line-height: 1.5; color: #C9C7C2; }
+.fracoes button { min-width: 64px; }
+.fracoes button:disabled { opacity: .35; cursor: not-allowed; }
+.resultados[hidden] { display: none; }
