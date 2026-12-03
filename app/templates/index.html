@@ -59,7 +59,7 @@
     <div class="grade2">
       <div class="campo">
         <label for="data" class="rotulo">Assistido em</label>
-        <input id="data" type="date" value="{{ hoje }}">
+        <input id="data" type="month" value="{{ hoje }}" max="{{ hoje }}">
       </div>
       <div class="campo">
         <label for="temporada" class="rotulo">Temporada (série/anime)</label>
@@ -200,7 +200,7 @@ $("salvar").onclick = async () => {
   $("salvar").disabled = true;
   msg.textContent = "salvando...";
   const corpo = { ...estado.item, tipo: estado.tipo, nota: notaFinal(),
-    assistido_em: $("data").value, temporada: $("temporada").value || null,
+    assistido_em: $("data").value ? $("data").value + "-01" : null, temporada: $("temporada").value || null,
     comentario: $("comentario").value };
   try {
     const r = await fetch("/api/salvar", { method: "POST",

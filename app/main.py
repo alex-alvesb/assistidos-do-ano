@@ -106,7 +106,8 @@ def montar_review(d: dict) -> dict:
     titulo = (d.get("titulo") or "").strip()
     if not titulo:
         raise ValueError("Escolha um título.")
-    assistido_em = d.get("assistido_em") or date.today().isoformat()
+    # só mês e ano importam: guarda sempre o dia 1 (2026-05 -> 2026-05-01)
+    assistido_em = (d.get("assistido_em") or date.today().isoformat())[:7] + "-01"
     date.fromisoformat(assistido_em)  # valida a data
     temporada = d.get("temporada")
     capa = d.get("capa")
@@ -190,7 +191,7 @@ def listar_registros(ano: str) -> list[dict]:
 
 @app.get("/")
 def index():
-    return render_template("index.html", hoje=date.today().isoformat(),
+    return render_template("index.html", hoje=date.today().isoformat()[:7],
                            publicar=PUBLICAR, token_ok=bool(TMDB_TOKEN))
 
 
