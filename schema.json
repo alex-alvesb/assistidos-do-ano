@@ -96,6 +96,16 @@
         "type": "string"
       },
       "description": "Temas em português (gêneros + palavras-chave do TMDB)"
+    },
+    "temas_extras": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Temas adicionados à mão; o script temas.py sempre os mantém"
     }
   }
 }

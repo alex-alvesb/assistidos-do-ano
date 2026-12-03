@@ -37,7 +37,9 @@ def main(todos: bool) -> None:
         if chave not in CACHE:
             CACHE[chave] = buscar_temas(tmdb, *chave)
             sem_traducao.update(CACHE[chave][1])
-        lista = CACHE[chave][0]
+        # temas_extras (escritos à mão) sempre entram no fim
+        lista = list(CACHE[chave][0])
+        lista += [x for x in (dados.get("temas_extras") or []) if x not in lista]
         dados["temas"] = lista
         arq.write_text(yaml.safe_dump(dados, allow_unicode=True, sort_keys=False), encoding="utf-8")
         alterados += 1
