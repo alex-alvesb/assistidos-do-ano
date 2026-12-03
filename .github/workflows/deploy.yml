@@ -6,6 +6,7 @@ on:
     paths:
       - "assistidos/**"
       - "gerador/**"
+      - "app/temas.py"
       - "schema.json"
       - "scripts/**"
       - ".github/workflows/deploy.yml"

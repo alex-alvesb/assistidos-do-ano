@@ -44,6 +44,27 @@ h1 span{color:var(--lima)}
 .busca input{background:none;border:none;color:var(--texto);font:inherit;width:100%;outline:none}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .nada{color:var(--cinza);padding:24px 0}
+.tf{position:relative}
+.tf-botao{display:flex;align-items:center;gap:8px}
+.tf-botao .qtd{background:var(--lima);color:var(--preto);font-weight:600;padding:0 6px;font-size:12px}
+.tf-botao .qtd[hidden]{display:none}
+.tf-painel{position:absolute;top:calc(100% + 6px);left:0;z-index:20;width:300px;max-height:420px;display:flex;flex-direction:column;background:#161a22;border:1px solid var(--borda);box-shadow:0 12px 32px rgba(0,0,0,.6)}
+.tf-painel[hidden]{display:none}
+.tf-topo{display:flex;gap:8px;padding:10px;border-bottom:1px solid var(--borda)}
+.tf-topo input{flex:1;min-width:0;background:var(--preto);border:1px solid var(--borda);color:var(--texto);font:inherit;padding:8px 10px;outline:none}
+.tf-topo input:focus{border-color:var(--lima)}
+.tf-topo button{min-height:0;padding:0 10px;font-size:12px}
+.tf-lista{overflow-y:auto;padding:6px 0}
+.tf-secao{font-size:11px;font-weight:600;color:var(--cinza);letter-spacing:1px;padding:10px 14px 4px}
+.tf-op{display:flex;align-items:center;gap:10px;padding:7px 14px;cursor:pointer;text-transform:none;font-size:13px;color:var(--texto)}
+.tf-op:hover{background:#222836}
+.tf-op[hidden]{display:none}
+.tf-op input{accent-color:var(--lima);width:16px;height:16px;margin:0}
+.tf-op .n{margin-left:auto;color:var(--cinza);font-size:11px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 0 14px}
+.chips[hidden]{display:none}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;background:var(--lima);color:var(--preto);border:none;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+.chip span{font-size:14px;line-height:1}
 .capa{aspect-ratio:2/3;background:#1C1C1C center/cover;display:flex;flex-direction:column;justify-content:flex-end;padding:10px}
 .capa .linha{display:flex;justify-content:space-between;align-items:flex-end}
 .selo{background:var(--preto);font-size:13px;padding:4px 8px}
@@ -89,15 +110,37 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
       <input id="busca" type="search" placeholder="buscar título" autocomplete="off">
     </label>
+    <div class="tf">
+      <button type="button" class="tf-botao" id="tf-botao" aria-expanded="false" aria-controls="tf-painel">
+        Temas <span class="qtd" id="tf-qtd" hidden>0</span>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div class="tf-painel" id="tf-painel" role="dialog" aria-label="Filtrar por tema" hidden>
+        <div class="tf-topo">
+          <input id="tf-busca" type="search" placeholder="procurar tema" autocomplete="off" aria-label="Procurar tema">
+          <button type="button" id="tf-limpar">limpar</button>
+        </div>
+        <div class="tf-lista">
+          {% for secao, lista in [("GÊNEROS", temas.generos), ("TEMAS", temas.temas)] if lista %}
+          <div class="tf-secao">{{ secao }}</div>
+          {% for t in lista %}
+          <label class="tf-op"><input type="checkbox" value="{{ t.nome }}"> {{ t.nome }} <span class="n">{{ t.qtd }}</span></label>
+          {% endfor %}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
     <span class="espaco"></span>
     <button data-ordem="data" class="ativo">Mais recentes</button>
     <button data-ordem="nota">Maior nota</button>
   </div>
 
+  <div class="chips mono" id="chips" hidden></div>
+
   {% if itens %}
   <div class="grade" id="grade">
     {% for i in itens %}
-    <article class="item{{ ' lancamento' if i.lancamento }}" data-busca="{{ i.busca }}" data-tipo="{{ i.tipo }}" data-nota="{{ i.nota }}" data-pos="{{ loop.index }}">
+    <article class="item{{ ' lancamento' if i.lancamento }}" data-busca="{{ i.busca }}" data-tipo="{{ i.tipo }}" data-temas="{{ (i.temas or []) | join('|') }}" data-nota="{{ i.nota }}" data-pos="{{ loop.index }}">
       <div class="capa" {% if i.capa %}style="background-image:url('{{ i.capa }}')"{% endif %} role="img" aria-label="Capa de {{ i.titulo }}">
         {% if i.lancamento and not geral %}<span class="selo-lanc mono">LANÇAMENTO</span>{% endif %}
         <div class="linha"><span class="selo mono">{{ i.rotulo | upper }}{% if i.temporada %} · T{{ i.temporada }}{% endif %}</span><span class="nota">{{ i.nota_txt }}</span></div>
@@ -119,7 +162,7 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
 </footer>
 <script>
 const grade = document.getElementById("grade");
-const filtro = { tipo: "todos", texto: "" };
+const filtro = { tipo: "todos", texto: "", temas: [] };
 const semAcento = (s) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 const nada = document.getElementById("nada");
 
@@ -128,8 +171,10 @@ function aplicar() {
   if (!grade) return;
   let visiveis = 0;
   grade.querySelectorAll(".item").forEach(it => {
+    const temas = it.dataset.temas.split("|");
     const ok = (filtro.tipo === "todos" || it.dataset.tipo === filtro.tipo)
-            && (!filtro.texto || it.dataset.busca.includes(filtro.texto));
+            && (!filtro.texto || it.dataset.busca.includes(filtro.texto))
+            && filtro.temas.every(t => temas.includes(t));  // precisa ter TODOS os temas marcados
     it.hidden = !ok;
     if (ok) visiveis++;
   });
@@ -144,6 +189,46 @@ document.getElementById("busca").addEventListener("input", (e) => {
   filtro.texto = semAcento(e.target.value);
   aplicar();
 });
+// ---- filtro por tema (lista suspensa) ----
+const tfBotao = document.getElementById("tf-botao");
+const tfPainel = document.getElementById("tf-painel");
+const tfCaixas = [...tfPainel.querySelectorAll("input[type=checkbox]")];
+const chips = document.getElementById("chips");
+
+function abrirTemas(abrir) {
+  tfPainel.hidden = !abrir;
+  tfBotao.setAttribute("aria-expanded", abrir);
+  if (abrir) document.getElementById("tf-busca").focus();
+}
+function atualizarTemas() {
+  filtro.temas = tfCaixas.filter(c => c.checked).map(c => c.value);
+  const qtd = document.getElementById("tf-qtd");
+  qtd.textContent = filtro.temas.length;
+  qtd.hidden = filtro.temas.length === 0;
+  chips.innerHTML = "";
+  filtro.temas.forEach(t => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip";
+    b.setAttribute("aria-label", "Remover tema " + t);
+    b.append(t + " ");
+    const x = document.createElement("span"); x.textContent = "×"; x.setAttribute("aria-hidden", "true");
+    b.append(x);
+    b.onclick = () => { tfCaixas.find(c => c.value === t).checked = false; atualizarTemas(); };
+    chips.appendChild(b);
+  });
+  chips.hidden = filtro.temas.length === 0;
+  aplicar();
+}
+tfBotao.onclick = () => abrirTemas(tfPainel.hidden);
+tfCaixas.forEach(c => c.addEventListener("change", atualizarTemas));
+document.getElementById("tf-limpar").onclick = () => { tfCaixas.forEach(c => c.checked = false); atualizarTemas(); };
+document.getElementById("tf-busca").addEventListener("input", (e) => {
+  const q = semAcento(e.target.value);
+  tfCaixas.forEach(c => c.closest(".tf-op").hidden = q && !semAcento(c.value).includes(q));
+});
+document.addEventListener("click", (e) => { if (!e.target.closest(".tf")) abrirTemas(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !tfPainel.hidden) { abrirTemas(false); tfBotao.focus(); } });
+
 document.querySelectorAll("[data-ordem]").forEach(b => b.onclick = () => {
   document.querySelectorAll("[data-ordem]").forEach(x => x.classList.toggle("ativo", x === b));
   if (!grade) return;

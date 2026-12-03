@@ -10,11 +10,17 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+import sys
+
 import yaml
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 RAIZ = Path(__file__).resolve().parent.parent
 SAIDA = RAIZ / "_site"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+from temas import GENEROS  # noqa: E402  (para separar "gêneros" de "temas" no filtro)
+
+NOMES_GENEROS = {nome for nomes in GENEROS.values() for nome in nomes}
 ROTULOS = {"filme": "Filme", "serie": "Série", "anime": "Anime", "animacao": "Animação"}
 
 
@@ -50,6 +56,19 @@ def carregar() -> dict[str, list[dict]]:
     return dict(sorted(por_ano.items(), reverse=True))
 
 
+def lista_temas(itens: list[dict]) -> dict[str, list[dict]]:
+    """Temas da página com a quantidade de obras, separados em gêneros e temas."""
+    cont = defaultdict(int)
+    for i in itens:
+        for tema in i.get("temas") or []:
+            cont[tema] += 1
+    ordenado = sorted(cont.items(), key=lambda x: (-x[1], x[0]))
+    return {
+        "generos": [{"nome": n, "qtd": q} for n, q in ordenado if n in NOMES_GENEROS],
+        "temas": [{"nome": n, "qtd": q} for n, q in ordenado if n not in NOMES_GENEROS],
+    }
+
+
 def estatisticas(itens: list[dict]) -> dict:
     cont = defaultdict(int)
     for i in itens:
@@ -74,6 +93,7 @@ def main() -> None:
     def gerar(destino: Path, ano: str, itens: list[dict], raiz: str, geral: bool = False) -> None:
         destino.mkdir(parents=True, exist_ok=True)
         html = modelo.render(ano=ano, anos=anos, itens=itens, stats=estatisticas(itens),
+                             temas=lista_temas(itens),
                              raiz=raiz, atualizado=atualizado, geral=geral)
         (destino / "index.html").write_text(html, encoding="utf-8")
 
