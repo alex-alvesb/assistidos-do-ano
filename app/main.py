@@ -118,7 +118,8 @@ def montar_review(d: dict) -> dict:
         "titulo_original": d.get("titulo_original"),
         "tipo": tipo,
         "ano": int(d["ano"]) if d.get("ano") else None,
-        "temporada": int(temporada) if temporada else None,
+        # o que não é filme e veio sem temporada vira T1 (evita confusão quando sair a T2)
+        "temporada": int(temporada) if temporada else (None if tipo == "filme" or d.get("tmdb_tipo") == "movie" else 1),
         "nota": nota,
         "assistido_em": assistido_em,
         "comentario": (d.get("comentario") or "").strip() or None,

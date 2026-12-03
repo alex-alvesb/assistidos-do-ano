@@ -414,6 +414,8 @@ def gravar(arquivo_csv: str) -> None:
         temporada = int(item["temporada"]) if (item.get("temporada") or "").strip() else None
         tmdb_id = (item.get("tmdb_id") or "").strip()
         media = (item.get("tmdb_tipo") or "").strip()
+        if temporada is None and item["tipo"] != "filme" and media != "movie":
+            temporada = 1  # sem temporada indicada: T1
 
         titulo, original, ano, capa = item["texto_planilha"].title(), None, None, None
         if tmdb_id and media in ("movie", "tv"):
