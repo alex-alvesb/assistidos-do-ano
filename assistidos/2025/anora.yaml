@@ -10,3 +10,8 @@ capa: https://image.tmdb.org/t/p/w500/v8Pq2MwPXWDCg1MF3UxNlBCkgDA.jpg
 tmdb_id: 1064213
 tmdb_tipo: movie
 ordem: 20
+temas:
+- Drama
+- Comédia
+- Romance
+- Casamento

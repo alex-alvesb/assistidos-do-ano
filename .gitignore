@@ -8,3 +8,4 @@ __pycache__/
 # planilha e arquivo de revisão da importação (ficam só no seu computador)
 *.xlsx
 importacao.csv
+temas_sem_traducao.txt

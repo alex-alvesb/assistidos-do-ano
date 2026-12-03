@@ -15,6 +15,7 @@ import requests
 import yaml
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request
+from temas import buscar_temas
 
 load_dotenv()
 
@@ -45,6 +46,19 @@ def sugerir_tipo(item: dict) -> str:
     if animacao:
         return "animacao"
     return "serie" if item.get("media_type") == "tv" else "filme"
+
+
+def tmdb_get(caminho: str, **params) -> dict:
+    """Chamada genérica ao TMDB (usada para buscar os temas)."""
+    longo = TMDB_TOKEN.startswith("eyJ")
+    resp = requests.get(
+        f"{TMDB_API}{caminho}",
+        params={"language": "pt-BR", **params, **({} if longo else {"api_key": TMDB_TOKEN})},
+        headers={"Authorization": f"Bearer {TMDB_TOKEN}"} if longo else {},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    return resp.json()
 
 
 def buscar_tmdb(termo: str) -> list[dict]:
@@ -250,6 +264,13 @@ def api_salvar():
         review = montar_review(request.get_json(force=True))
     except (ValueError, TypeError, KeyError) as e:
         return jsonify({"erro": str(e)}), 400
+
+    # temas (gêneros + palavras-chave). Se o TMDB falhar, salva sem temas mesmo.
+    if review["tmdb_id"] and review["tmdb_tipo"]:
+        try:
+            review["temas"] = buscar_temas(tmdb_get, review["tmdb_id"], review["tmdb_tipo"])[0]
+        except requests.RequestException:
+            review["temas"] = None
 
     pasta = REPO_DIR / "assistidos" / review["assistido_em"][:4]
     pasta.mkdir(parents=True, exist_ok=True)

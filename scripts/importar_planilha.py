@@ -38,6 +38,9 @@ TMDB_IMG = "https://image.tmdb.org/t/p/w500"
 GENERO_ANIMACAO = 16
 CSV_PADRAO = REPO_DIR / "importacao.csv"
 
+sys.path.insert(0, str(REPO_DIR / "app"))
+from temas import buscar_temas  # noqa: E402
+
 COLUNAS = {  # cabeçalho da planilha -> tipo no projeto
     "filmes": "filme",
     "series": "serie",
@@ -443,6 +446,7 @@ def gravar(arquivo_csv: str) -> None:
             "comentario": item.get("observacao") or None, "capa": capa,
             "tmdb_id": int(tmdb_id) if tmdb_id else None, "tmdb_tipo": media,
             "ordem": int(item["ordem"]),
+            "temas": buscar_temas(tmdb, int(tmdb_id), media)[0] if tmdb_id and media else None,
         }
         pasta = REPO_DIR / "assistidos" / item["ano_planilha"]
         pasta.mkdir(parents=True, exist_ok=True)

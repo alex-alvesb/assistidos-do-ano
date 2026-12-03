@@ -10,3 +10,8 @@ capa: https://image.tmdb.org/t/p/w500/qlwCuP4QC79QV5pjOI08Z7KAYxP.jpg
 tmdb_id: 22
 tmdb_tipo: movie
 ordem: 2003
+temas:
+- Aventura
+- Fantasia
+- Ação
+- Piratas

@@ -86,6 +86,16 @@
         "null"
       ],
       "description": "Ordem original (registros importados da planilha)"
+    },
+    "temas": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Temas em português (gêneros + palavras-chave do TMDB)"
     }
   }
 }
