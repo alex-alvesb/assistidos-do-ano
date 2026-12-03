@@ -18,7 +18,7 @@ from flask import Flask, jsonify, render_template, request
 load_dotenv()
 
 REPO_DIR = Path(os.getenv("REPO_DIR", Path(__file__).resolve().parent.parent))
-TMDB_TOKEN = os.getenv("TMDB_TOKEN", "")
+TMDB_TOKEN = os.getenv("TMDB_TOKEN", "").strip().strip('"').strip("'")
 PUBLICAR = os.getenv("PUBLICAR", "false").lower() == "true"
 GITHUB_REPO = os.getenv("GITHUB_REPO", "")
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
@@ -46,12 +46,17 @@ def sugerir_tipo(item: dict) -> str:
 
 
 def buscar_tmdb(termo: str) -> list[dict]:
+    # token longo (eyJ...) vai no cabeçalho; a API Key curta vai na URL
+    longo = TMDB_TOKEN.startswith("eyJ")
     resp = requests.get(
         f"{TMDB_API}/search/multi",
-        params={"query": termo, "language": "pt-BR", "include_adult": "false"},
-        headers={"Authorization": f"Bearer {TMDB_TOKEN}"},
+        params={"query": termo, "language": "pt-BR", "include_adult": "false",
+                **({} if longo else {"api_key": TMDB_TOKEN})},
+        headers={"Authorization": f"Bearer {TMDB_TOKEN}"} if longo else {},
         timeout=10,
     )
+    if resp.status_code == 401:
+        raise requests.RequestException("chave recusada (401). Confira o TMDB_TOKEN no .env")
     resp.raise_for_status()
     resultados = []
     for item in resp.json().get("results", []):

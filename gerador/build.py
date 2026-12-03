@@ -17,15 +17,21 @@ SAIDA = RAIZ / "_site"
 ROTULOS = {"filme": "Filme", "serie": "Série", "anime": "Anime", "animacao": "Animação"}
 
 
+def formatar_nota(nota: float) -> str:
+    """9 -> '9'   8.75 -> '8,75'"""
+    return f"{nota:g}".replace(".", ",")
+
+
 def carregar() -> dict[str, list[dict]]:
     por_ano = defaultdict(list)
     for arq in sorted((RAIZ / "assistidos").rglob("*.yaml")):
         item = yaml.safe_load(arq.read_text(encoding="utf-8"))
         item["assistido_em"] = str(item["assistido_em"])
         item["rotulo"] = ROTULOS[item["tipo"]]
+        item["nota_txt"] = formatar_nota(item["nota"])
         por_ano[item["assistido_em"][:4]].append(item)
     for itens in por_ano.values():
-        itens.sort(key=lambda i: i["assistido_em"], reverse=True)
+        itens.sort(key=lambda i: (i["assistido_em"], i.get("ordem") or 0), reverse=True)
         for n, item in enumerate(reversed(itens), start=1):
             item["numero"] = f"#{n:03d}"
     return dict(sorted(por_ano.items(), reverse=True))

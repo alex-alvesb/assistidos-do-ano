@@ -4,3 +4,7 @@ __pycache__/
 *.pyc
 .venv/
 .ruff_cache/
+
+# planilha e arquivo de revisão da importação (ficam só no seu computador)
+*.xlsx
+importacao.csv

@@ -85,9 +85,9 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
   {% if itens %}
   <div class="grade" id="grade">
     {% for i in itens %}
-    <article class="item" data-tipo="{{ i.tipo }}" data-nota="{{ i.nota }}" data-data="{{ i.assistido_em }}">
+    <article class="item" data-tipo="{{ i.tipo }}" data-nota="{{ i.nota }}" data-pos="{{ loop.index }}">
       <div class="capa" {% if i.capa %}style="background-image:url('{{ i.capa }}')"{% endif %} role="img" aria-label="Capa de {{ i.titulo }}">
-        <div class="linha"><span class="selo mono">{{ i.rotulo | upper }}{% if i.temporada %} · T{{ i.temporada }}{% endif %}</span><span class="nota">{{ i.nota }}</span></div>
+        <div class="linha"><span class="selo mono">{{ i.rotulo | upper }}{% if i.temporada %} · T{{ i.temporada }}{% endif %}</span><span class="nota">{{ i.nota_txt }}</span></div>
       </div>
       <div class="meta mono">{{ i.numero }}{% if i.ano %} · {{ i.ano }}{% endif %}</div>
       <div class="titulo">{{ i.titulo }}</div>
@@ -116,7 +116,7 @@ document.querySelectorAll("[data-ordem]").forEach(b => b.onclick = () => {
   const campo = b.dataset.ordem;
   [...grade.children].sort((a, z) => campo === "nota"
       ? z.dataset.nota - a.dataset.nota
-      : z.dataset.data.localeCompare(a.dataset.data))
+      : a.dataset.pos - z.dataset.pos)
     .forEach(el => grade.appendChild(el));
 });
 </script>
