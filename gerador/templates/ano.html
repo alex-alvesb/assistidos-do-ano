@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Assistidos do ano · {{ ano }}</title>
+<title>Assistidos do ano · {{ "Geral" if geral else ano }}</title>
 <meta name="description" content="Filmes, séries, animes e animações que assisti em {{ ano }}, com nota.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -38,6 +38,14 @@ h1 span{color:var(--lima)}
 .grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:24px 20px;padding-bottom:56px}
 .item{display:flex;flex-direction:column;gap:8px}
 .item[hidden]{display:none}
+.capa{position:relative}
+.item.lancamento .capa{outline:2px solid var(--lima);outline-offset:-2px}
+.selo-lanc{position:absolute;top:10px;left:10px;background:var(--lima);color:var(--preto);font-size:10px;font-weight:600;padding:3px 6px;letter-spacing:.5px}
+.busca{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;border:1px solid var(--borda);color:var(--cinza);flex:1 1 220px;max-width:320px}
+.busca:focus-within{border-color:var(--lima)}
+.busca input{background:none;border:none;color:var(--texto);font:inherit;width:100%;outline:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.nada{color:var(--cinza);padding:24px 0}
 .capa{aspect-ratio:2/3;background:#1C1C1C center/cover;display:flex;flex-direction:column;justify-content:flex-end;padding:10px}
 .capa .linha{display:flex;justify-content:space-between;align-items:flex-end}
 .selo{background:var(--preto);font-size:11px;padding:3px 6px}
@@ -55,14 +63,15 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
   <header>
     <a class="marca" href="{{ raiz }}">Assistidos <span>do ano</span></a>
     <nav class="mono">
-      {% for a in anos %}<a href="{{ raiz }}{{ a }}/" class="{{ 'atual' if a == ano }}">{{ a }}</a>{% endfor %}
+      <a href="{{ raiz }}geral/" class="{{ 'atual' if geral }}">Geral</a>
+      {% for a in anos %}<a href="{{ raiz }}{{ a }}/" class="{{ 'atual' if a == ano and not geral }}">{{ a }}</a>{% endfor %}
     </nav>
   </header>
 
   <section class="hero">
     <div>
-      <div class="prompt mono">alex@assistidos:~$ ls {{ ano }}/</div>
-      <h1>Assistidos<br><span>{{ ano }}</span></h1>
+      <div class="prompt mono">alex@assistidos:~$ ls {{ "*" if geral else ano }}/</div>
+      <h1>Assistidos<br><span>{{ "Geral" if geral else ano }}</span></h1>
     </div>
     <div class="stats">
       <div class="stat"><b>{{ stats.filme }}</b><small class="mono">FILMES</small></div>
@@ -78,6 +87,10 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
     <button data-filtro="serie">Séries</button>
     <button data-filtro="anime">Animes</button>
     <button data-filtro="animacao">Animações</button>
+    <label class="busca"><span class="sr">Buscar título</span>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+      <input id="busca" type="search" placeholder="buscar título" autocomplete="off">
+    </label>
     <span class="espaco"></span>
     <button data-ordem="data" class="ativo">Mais recentes</button>
     <button data-ordem="nota">Maior nota</button>
@@ -86,16 +99,18 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
   {% if itens %}
   <div class="grade" id="grade">
     {% for i in itens %}
-    <article class="item" data-tipo="{{ i.tipo }}" data-nota="{{ i.nota }}" data-pos="{{ loop.index }}">
+    <article class="item{{ ' lancamento' if i.lancamento }}" data-busca="{{ i.busca }}" data-tipo="{{ i.tipo }}" data-nota="{{ i.nota }}" data-pos="{{ loop.index }}">
       <div class="capa" {% if i.capa %}style="background-image:url('{{ i.capa }}')"{% endif %} role="img" aria-label="Capa de {{ i.titulo }}">
+        {% if i.lancamento %}<span class="selo-lanc mono">LANÇAMENTO</span>{% endif %}
         <div class="linha"><span class="selo mono">{{ i.rotulo | upper }}{% if i.temporada %} · T{{ i.temporada }}{% endif %}</span><span class="nota">{{ i.nota_txt }}</span></div>
       </div>
-      <div class="meta mono">{{ i.numero }}{% if i.ano %} · {{ i.ano }}{% endif %}</div>
+      <div class="meta mono">{% if geral %}assistido {{ i.data_txt }}{% else %}{{ i.numero }}{% endif %}{% if i.ano %} · {{ i.ano }}{% endif %}</div>
       <div class="titulo">{{ i.titulo }}</div>
       {% if i.comentario %}<p class="comentario">{{ i.comentario }}</p>{% endif %}
     </article>
     {% endfor %}
   </div>
+  <p id="nada" class="nada mono" hidden>Nenhum título encontrado.</p>
   {% else %}
   <p class="vazio mono">Nada registrado em {{ ano }} ainda.</p>
   {% endif %}
@@ -106,10 +121,30 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
 </footer>
 <script>
 const grade = document.getElementById("grade");
+const filtro = { tipo: "todos", texto: "" };
+const semAcento = (s) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const nada = document.getElementById("nada");
+
+// tipo e busca valem juntos: "animes" + "jojo" mostra só os JoJo que são anime
+function aplicar() {
+  if (!grade) return;
+  let visiveis = 0;
+  grade.querySelectorAll(".item").forEach(it => {
+    const ok = (filtro.tipo === "todos" || it.dataset.tipo === filtro.tipo)
+            && (!filtro.texto || it.dataset.busca.includes(filtro.texto));
+    it.hidden = !ok;
+    if (ok) visiveis++;
+  });
+  if (nada) nada.hidden = visiveis > 0;
+}
 document.querySelectorAll("[data-filtro]").forEach(b => b.onclick = () => {
   document.querySelectorAll("[data-filtro]").forEach(x => x.classList.toggle("ativo", x === b));
-  grade?.querySelectorAll(".item").forEach(it =>
-    it.hidden = b.dataset.filtro !== "todos" && it.dataset.tipo !== b.dataset.filtro);
+  filtro.tipo = b.dataset.filtro;
+  aplicar();
+});
+document.getElementById("busca").addEventListener("input", (e) => {
+  filtro.texto = semAcento(e.target.value);
+  aplicar();
 });
 document.querySelectorAll("[data-ordem]").forEach(b => b.onclick = () => {
   document.querySelectorAll("[data-ordem]").forEach(x => x.classList.toggle("ativo", x === b));

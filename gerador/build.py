@@ -5,6 +5,7 @@ Cria uma página por ano (_site/2026/, _site/2025/...) e a página inicial
 com o ano mais recente.
 """
 import shutil
+import unicodedata
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,7 +15,14 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 RAIZ = Path(__file__).resolve().parent.parent
 SAIDA = RAIZ / "_site"
+MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 ROTULOS = {"filme": "Filme", "serie": "Série", "anime": "Anime", "animacao": "Animação"}
+
+
+def normalizar(texto: str) -> str:
+    """'Pânico 2' -> 'panico 2' (para a busca ignorar acentos e maiúsculas)"""
+    texto = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return " ".join(texto.lower().split())
 
 
 def formatar_nota(nota: float) -> str:
@@ -29,6 +37,14 @@ def carregar() -> dict[str, list[dict]]:
         item["assistido_em"] = str(item["assistido_em"])
         item["rotulo"] = ROTULOS[item["tipo"]]
         item["nota_txt"] = formatar_nota(item["nota"])
+        ano_visto = item["assistido_em"][:4]
+        # assistido no mesmo ano em que lançou (ou em que saiu a temporada)
+        item["lancamento"] = bool(item.get("ano")) and str(item["ano"]) == ano_visto
+        # registros importados das planilhas só têm o ano; os cadastrados têm mês
+        mes = int(item["assistido_em"][5:7])
+        item["data_txt"] = ano_visto if item.get("ordem") else f"{MESES[mes - 1]}/{ano_visto}"
+        campos = ("titulo", "titulo_original", "comentario")
+        item["busca"] = normalizar(" ".join(str(item.get(k) or "") for k in campos))
         por_ano[item["assistido_em"][:4]].append(item)
     for itens in por_ano.values():
         itens.sort(key=lambda i: (i["assistido_em"], i.get("ordem") or 0), reverse=True)
@@ -58,17 +74,19 @@ def main() -> None:
         shutil.rmtree(SAIDA)
     SAIDA.mkdir()
 
-    def gerar(destino: Path, ano: str, raiz: str) -> None:
+    def gerar(destino: Path, ano: str, itens: list[dict], raiz: str, geral: bool = False) -> None:
         destino.mkdir(parents=True, exist_ok=True)
-        html = modelo.render(ano=ano, anos=anos, itens=dados.get(ano, []),
-                             stats=estatisticas(dados.get(ano, [])),
-                             raiz=raiz, atualizado=atualizado)
+        html = modelo.render(ano=ano, anos=anos, itens=itens, stats=estatisticas(itens),
+                             raiz=raiz, atualizado=atualizado, geral=geral)
         (destino / "index.html").write_text(html, encoding="utf-8")
 
     for ano in anos:
-        gerar(SAIDA / ano, ano, "../")
+        gerar(SAIDA / ano, ano, dados[ano], "../")
     ano_atual = anos[0] if anos else str(datetime.now().year)
-    gerar(SAIDA, ano_atual, "")
+    gerar(SAIDA, ano_atual, dados.get(ano_atual, []), "")
+    # página "Geral": todos os anos juntos, do mais recente para o mais antigo
+    todos = [i for ano in anos for i in dados[ano]]
+    gerar(SAIDA / "geral", "geral", todos, "../", geral=True)
     (SAIDA / ".nojekyll").touch()
     print(f"Site gerado em {SAIDA} — anos: {', '.join(anos) or 'nenhum'}")
 
