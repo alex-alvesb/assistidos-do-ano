@@ -9,9 +9,16 @@ Funciona em duas etapas, para você conferir antes de gravar:
   2) gravar    — lê o importacao.csv revisado, busca capa e título no TMDB e
                  grava os YAMLs. Linhas sem nota são puladas.
 
+Planilha do NR Awards (só a coluna de notas do ALECO):
+  preparar-nr — lê todas as abas com ano (NR AWARDS 2025, NR AWARDS 2026...).
+     Linhas sem nota do ALECO são ignoradas. Se o título já existe no ano:
+     nota igual -> JA_EXISTE (pula); nota diferente -> ATUALIZAR (vale a nota da NR).
+     Depois rode o mesmo 'gravar'.
+
 Uso (dentro do container, que já tem o TMDB_TOKEN do .env):
   docker compose run --rm cadastro python /repo/scripts/importar_planilha.py preparar /repo/Assistidos.xlsx
   docker compose run --rm cadastro python /repo/scripts/importar_planilha.py gravar /repo/importacao.csv
+  docker compose run --rm cadastro python /repo/scripts/importar_planilha.py preparar-nr /repo/NR.xlsx
 """
 import csv
 import os
@@ -28,6 +35,7 @@ REPO_DIR = Path(os.getenv("REPO_DIR", Path(__file__).resolve().parent.parent))
 TMDB_TOKEN = os.getenv("TMDB_TOKEN", "").strip().strip('"').strip("'")
 TMDB_API = "https://api.themoviedb.org/3"
 TMDB_IMG = "https://image.tmdb.org/t/p/w500"
+GENERO_ANIMACAO = 16
 CSV_PADRAO = REPO_DIR / "importacao.csv"
 
 COLUNAS = {  # cabeçalho da planilha -> tipo no projeto
@@ -56,10 +64,26 @@ APELIDOS = {
     "SUKI NA KO GA MEGANE WO WASURETA": "The Girl I Like Forgot Her Glasses",
     "KAORU HANA WA RIN TO SAKU": "The Fragrant Flower Blooms with Dignity",
     "TOMO-CHAN IS A GIRL": "Tomo-chan Is a Girl!",
+    "INVENCIVEL": "Invincible",
+    "VIGILANTE: BOKU NO HERO": "My Hero Academia: Vigilantes",
+    "ZERO NO TSUKAIMA": "The Familiar of Zero",
+    "DR STONE: SCIENCE FUTURE": "Dr. Stone",
+    "SENTENCED TO BE A HERO": "Sentenced to Be a Hero",
+    "MARVEL - O JUSTICEIRO": "O Justiceiro",
+    "KAIJUU 8-GOU": "Kaiju No. 8",
+    "BOKU NO HERO: FINAL SEASON": "My Hero Academia",
+    "YOFUKASHI NO UTA": "Call of the Night",
+    "DANDADAN": "Dan Da Dan",
+    "SAKAMOTO DESU GA?": "Haven't You Heard? I'm Sakamoto",
+    "PIRATAS DO CARIBE: A MALDIÇÃO DO PEROLA NEGRA": "Piratas do Caribe: A Maldição do Pérola Negra",
 }
 
+# Trocas de grafia dentro do título (erros de digitação da planilha)
+CORRECOES = {"CARILLE": "CARIBE"}
+
 CAMPOS_CSV = ["ano_planilha", "ordem", "tipo", "texto_planilha", "busca", "temporada", "observacao",
-              "nota", "status", "tmdb_id", "tmdb_tipo", "titulo_tmdb", "ano_tmdb", "link"]
+              "nota", "status", "tmdb_id", "tmdb_tipo", "titulo_tmdb", "ano_tmdb", "link",
+              "arquivo_existente", "nota_atual"]
 
 
 def normalizar(texto: str) -> str:
@@ -103,6 +127,10 @@ def analisar(texto: str, tipo: str) -> dict:
     t = re.sub(r"\s+", " ", texto).strip()
     info = {"ano": None, "temporada": None, "observacao": ""}
 
+    m = re.search(r"\[([^\]]*)\]", t)  # [observação] vira comentário do registro
+    if m:
+        info["observacao"] = m.group(1).strip()
+        t = t.replace(m.group(0), " ")
     m = re.search(r"\((\d{4})\)", t)
     if m:
         info["ano"] = int(m.group(1))
@@ -110,7 +138,8 @@ def analisar(texto: str, tipo: str) -> dict:
     t = re.sub(r"\([^)]*\)", " ", t)          # (CAVEIRA), (BLUE BOX)... são só lembretes
     m = re.search(r"\bPARTE (\d+)\b", t)
     if m:
-        info["observacao"] = f"Parte {m.group(1)}"
+        parte = f"Parte {m.group(1)}"
+        info["observacao"] = f"{info['observacao']}, {parte}" if info["observacao"] else parte
         t = t.replace(m.group(0), " ")
     t = re.sub(r"\s+", " ", t).strip()
 
@@ -120,6 +149,9 @@ def analisar(texto: str, tipo: str) -> dict:
             info["temporada"] = int(m.group(1))
             t = t[: m.start()].strip()
 
+    for errado, certo in CORRECOES.items():
+        t = t.replace(errado, certo)
+    t = re.sub(r"([A-Z])\1{2,}", r"\1", t)    # LAAAAAST -> LAST
     info["busca"] = APELIDOS.get(t, t)
     return info
 
@@ -202,11 +234,150 @@ def preparar(planilha: str) -> None:
         })
         print(f"[{n:3}/{len(linhas)}] {status:15} {item['texto_planilha']}  ->  {saida[-1]['titulo_tmdb']}")
 
+    escrever_csv(saida)
+
+
+# ---------- Etapa 1 (formato NR Awards) ----------
+
+BLOCOS_NR = {"filmes": "filme", "series desenhos": "serie", "animes": "anime"}
+
+
+def ler_planilha_nr(caminho: Path, aba: str, pessoa: str = "ALECO") -> list[dict]:
+    import openpyxl
+    wb = openpyxl.load_workbook(caminho, data_only=True, read_only=True)
+    ws = wb[aba]
+    rows = list(ws.iter_rows(values_only=True))
+    topo = next(n for n, row in enumerate(rows) if any(normalizar(v or "") in BLOCOS_NR for v in row))
+    cab = [normalizar(v or "") for v in rows[topo]]
+    ano_aba = re.search(r"\d{4}", aba).group(0)
+    linhas, vistos = [], set()
+    for col, nome in enumerate(cab):
+        tipo = BLOCOS_NR.get(nome)
+        if not tipo:
+            continue
+        col_ano = col + 1
+        col_nota = next(i for i in range(col + 1, len(cab)) if cab[i] == normalizar(pessoa))
+        for r, row in enumerate(rows[topo + 1:], start=1):
+            texto, nota = row[col], row[col_nota]
+            if not texto or not isinstance(nota, (int, float)):
+                continue  # sem nota da pessoa: ignora
+            chave = (tipo, normalizar(texto))
+            if chave in vistos:
+                continue
+            vistos.add(chave)
+            linhas.append({"ano_planilha": ano_aba, "ordem": col * 1000 + r,
+                           "tipo": tipo, "texto_planilha": str(texto).strip(),
+                           "ano_coluna": row[col_ano], "nota": round(float(nota), 2)})
+    return linhas
+
+
+def analisar_nr(item: dict) -> dict:
+    """Junta o nome com a coluna ANO: 2011 | 'T2: 2025' | 'T1: 2015 | T2: 2018'."""
+    texto = item["texto_planilha"]
+    m = re.search(r"\s+-\s+(ARCO .+)$", texto)        # BLEACH - ARCO ARRANKAR PARTE 1
+    arco = m.group(1).title() if m else ""
+    if m:
+        texto = texto[: m.start()]
+    info = analisar(texto, item["tipo"])
+    if arco:
+        info["observacao"] = ", ".join(x for x in (arco, info["observacao"]) if x)
+    if item["tipo"] == "filme" and re.search(r"\s1$", info["busca"]):
+        info["busca"] = info["busca"][:-2]               # TODO MUNDO EM PÂNICO 1 -> ...PÂNICO
+    if normalizar(item["texto_planilha"]) == "dr stone science future":
+        info["temporada"], info["observacao"] = 4, "Science Future"
+    if normalizar(item["texto_planilha"]) == "boku no hero final season":
+        info["temporada"], info["observacao"] = 8, "Final Season"
+    ano_col = item["ano_coluna"]
+    if isinstance(ano_col, (int, float)):
+        info["ano"] = int(ano_col)
+    elif isinstance(ano_col, str):
+        temporadas = re.findall(r"T(\d+)", ano_col)
+        anos = re.findall(r"\d{4}", ano_col)
+        if info["temporada"] is None and len(temporadas) == 1 and int(temporadas[0]) > 1:
+            info["temporada"] = int(temporadas[0])
+        if anos and not info["temporada"]:
+            info["ano"] = int(anos[0])
+        m = re.search(r"PART\w*\s*(\d+)", ano_col.upper())
+        if m and not info["observacao"]:
+            info["observacao"] = f"Parte {m.group(1)}"
+    return info
+
+
+def existentes(ano: str) -> list[tuple[Path, dict]]:
+    pasta = REPO_DIR / "assistidos" / ano
+    return [(a, yaml.safe_load(a.read_text(encoding="utf-8")) or {}) for a in sorted(pasta.glob("*.yaml"))]
+
+
+def parte_de(texto: str) -> str:
+    m = re.search(r"parte\s*(\d+)", normalizar(texto or ""))
+    return m.group(1) if m else ""
+
+
+def procurar_existente(ja: list, r: dict | None, info: dict) -> tuple[Path, dict] | None:
+    """Mesmo título (pelo ID do TMDB ou pelo nome), mesma temporada e mesma parte."""
+    nome_tmdb = normalizar((r or {}).get("title") or (r or {}).get("name") or "-")
+    for caminho, e in ja:
+        mesmo_id = r is not None and e.get("tmdb_id") == r["id"]
+        mesmo_nome = normalizar(e.get("titulo", "")) in (normalizar(info["busca"]), nome_tmdb)
+        mesma_temp = (e.get("temporada") or 1) == (info["temporada"] or 1)
+        mesma_parte = parte_de(e.get("comentario")) == parte_de(info["observacao"])
+        if (mesmo_id or mesmo_nome) and mesma_temp and mesma_parte:
+            return caminho, e
+    return None
+
+
+def abas_nr(planilha: str) -> list[str]:
+    import openpyxl
+    wb = openpyxl.load_workbook(planilha, read_only=True)
+    return [n for n in wb.sheetnames if re.search(r"\d{4}", n)]
+
+
+def preparar_nr(planilha: str, abas: list[str]) -> None:
+    saida = []
+    for aba in abas:
+        linhas = ler_planilha_nr(Path(planilha), aba)
+        if not linhas:
+            continue
+        ja = existentes(linhas[0]["ano_planilha"])
+        print(f"\n== {aba}: {len(linhas)} títulos com nota do ALECO. Procurando no TMDB...")
+        for n, item in enumerate(linhas, start=1):
+            info = analisar_nr(item)
+            r, media, status = melhor_resultado(info, item["tipo"])
+            tipo = item["tipo"]
+            if r and tipo == "serie" and GENERO_ANIMACAO in r.get("genre_ids", []):
+                tipo = "animacao"  # coluna SÉRIES/DESENHOS: desenho vira animação
+            arquivo, nota_atual = "", ""
+            achado = procurar_existente(ja, r, info)
+            if achado:
+                caminho, e = achado
+                arquivo = str(caminho.relative_to(REPO_DIR))
+                nota_atual = f"{e.get('nota'):g}".replace(".", ",")
+                status = "JA_EXISTE" if float(e.get("nota")) == item["nota"] else "ATUALIZAR"
+            data = (r or {}).get("release_date") or (r or {}).get("first_air_date") or ""
+            saida.append({
+                "ano_planilha": item["ano_planilha"], "ordem": item["ordem"], "tipo": tipo,
+                "texto_planilha": item["texto_planilha"], "busca": info["busca"],
+                "temporada": info["temporada"] or "", "observacao": info["observacao"],
+                "nota": f"{item['nota']:g}".replace(".", ","), "status": status,
+                "tmdb_id": r["id"] if r else "", "tmdb_tipo": media,
+                "titulo_tmdb": (r or {}).get("title") or (r or {}).get("name") or "",
+                "ano_tmdb": data[:4],
+                "link": f"https://www.themoviedb.org/{media}/{r['id']}" if r else "",
+                "arquivo_existente": arquivo, "nota_atual": nota_atual,
+            })
+            extra = f"  (nota {nota_atual} -> {saida[-1]['nota']})" if status == "ATUALIZAR" else ""
+            print(f"[{n:3}/{len(linhas)}] {status:15} {item['texto_planilha']}  ->  "
+                  f"{saida[-1]['titulo_tmdb']}{extra}")
+    escrever_csv(saida)
+
+
+def escrever_csv(saida: list[dict]) -> None:
     with open(CSV_PADRAO, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=CAMPOS_CSV, delimiter=";")
         w.writeheader()
         w.writerows(saida)
-    contagem = {s: sum(1 for x in saida if x["status"] == s) for s in ("OK", "VERIFICAR", "NAO_ENCONTRADO", "SEM_NOTA")}
+    contagem = {s: sum(1 for x in saida if x["status"] == s)
+                for s in ("OK", "VERIFICAR", "NAO_ENCONTRADO", "SEM_NOTA", "ATUALIZAR", "JA_EXISTE")}
     print(f"\nGerado {CSV_PADRAO.name}: {contagem}")
     print("Revise no Excel e depois rode a etapa 'gravar'.")
 
@@ -223,11 +394,20 @@ def caminho_livre(pasta: Path, base: str) -> Path:
 def gravar(arquivo_csv: str) -> None:
     with open(arquivo_csv, encoding="utf-8-sig", newline="") as f:
         linhas = list(csv.DictReader(f, delimiter=";"))
-    gravados = pulados = 0
+    gravados = pulados = atualizados = 0
     for item in linhas:
         nota_txt = (item.get("nota") or "").strip().replace(",", ".")
-        if not nota_txt:
+        if not nota_txt or item.get("status") == "JA_EXISTE":
             pulados += 1
+            continue
+        if item.get("status") == "ATUALIZAR" and item.get("arquivo_existente"):
+            caminho = REPO_DIR / item["arquivo_existente"]
+            dados = yaml.safe_load(caminho.read_text(encoding="utf-8"))
+            nova = float(nota_txt)
+            dados["nota"] = int(nova) if nova.is_integer() else nova
+            caminho.write_text(yaml.safe_dump(dados, allow_unicode=True, sort_keys=False), encoding="utf-8")
+            atualizados += 1
+            print(f"↻ {item['arquivo_existente']}: nota {item.get('nota_atual')} -> {item['nota']}")
             continue
         nota = float(nota_txt)
         nota = int(nota) if nota.is_integer() else nota
@@ -269,14 +449,21 @@ def gravar(arquivo_csv: str) -> None:
         destino.write_text(yaml.safe_dump(review, allow_unicode=True, sort_keys=False), encoding="utf-8")
         gravados += 1
         print(f"✓ {destino.relative_to(REPO_DIR)}")
-    print(f"\n{gravados} gravado(s), {pulados} pulado(s) por não ter nota.")
+    print(f"\n{gravados} novo(s), {atualizados} nota(s) atualizada(s), "
+          f"{pulados} pulado(s) (sem nota ou já iguais).")
     print("Confira com: python scripts/validar.py   e depois faça commit + push.")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in ("preparar", "gravar"):
+    cmd = sys.argv[1] if len(sys.argv) > 2 else ""
+    if cmd not in ("preparar", "gravar", "preparar-nr"):
         print(__doc__)
         sys.exit(1)
     if not TMDB_TOKEN:
         sys.exit("TMDB_TOKEN não encontrado. Rode pelo docker compose (ele lê o .env).")
-    preparar(sys.argv[2]) if sys.argv[1] == "preparar" else gravar(sys.argv[2])
+    if cmd == "preparar":
+        preparar(sys.argv[2])
+    elif cmd == "gravar":
+        gravar(sys.argv[2])
+    else:
+        preparar_nr(sys.argv[2], sys.argv[3:] or abas_nr(sys.argv[2]))
