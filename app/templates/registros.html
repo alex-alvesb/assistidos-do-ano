@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistidos do ano — registros</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topo">
+  <div class="marca">Assistidos <span>do ano</span></div>
+  <nav class="menu mono"><a href="/">Cadastrar</a><a href="/registros" class="atual">Registros</a></nav>
+  <div class="status mono">
+    <span>localhost:8080</span>
+    {% if publicar %}<span class="tag">publicar: ligado</span>{% else %}<span class="tag tag-off">publicar: desligado</span>{% endif %}
+  </div>
+</header>
+
+<main class="registros">
+  <div class="mono destaque">// {{ itens | length }} registro(s)</div>
+  <h1>Registros {{ ano }}</h1>
+  <nav class="anos" aria-label="Ano">
+    {% for a in anos %}<a href="/registros?ano={{ a }}" class="{{ 'atual' if a == ano }}">{{ a }}</a>{% endfor %}
+  </nav>
+  <p id="mensagem" class="mensagem mono" role="status"></p>
+
+  {% if itens %}
+  <div class="grade">
+    {% for i in itens %}
+    <article class="item" data-arquivo="{{ i.arquivo }}" data-titulo="{{ i.titulo }}">
+      <div class="capa {{ 'com-capa' if i.capa }}" {% if i.capa %}style="background-image:url('{{ i.capa }}')"{% endif %}>
+        <button type="button" class="lixeira" aria-label="Apagar {{ i.titulo }}" title="Apagar">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+        </button>
+        <div class="capa-rodape">
+          <span class="selo mono">{{ i.tipo | upper }}{% if i.temporada %} · T{{ i.temporada }}{% endif %}</span>
+          <span class="nota-grande">{{ ('%g' % i.nota) | replace('.', ',') }}</span>
+        </div>
+      </div>
+      <div class="mono cinza">{{ i.ano or '' }}</div>
+      <div class="card-titulo">{{ i.titulo }}</div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="mono cinza">Nada registrado em {{ ano }}.</p>
+  {% endif %}
+</main>
+
+<dialog id="confirmar" class="modal">
+  <h2>Apagar registro?</h2>
+  <p><strong id="conf-titulo"></strong> será removido do repositório e do site. Dá para recuperar depois pelo histórico do Git.</p>
+  <div class="acoes">
+    <button type="button" id="conf-sim" class="btn-perigo">Apagar</button>
+    <button type="button" id="conf-nao" class="btn-sec mono">cancelar</button>
+  </div>
+</dialog>
+
+<script>
+const dialogo = document.getElementById("confirmar");
+const msg = document.getElementById("mensagem");
+let alvo = null;
+
+document.querySelectorAll(".lixeira").forEach(b => b.onclick = () => {
+  alvo = b.closest(".item");
+  document.getElementById("conf-titulo").textContent = alvo.dataset.titulo;
+  dialogo.showModal();
+});
+document.getElementById("conf-nao").onclick = () => dialogo.close();
+
+document.getElementById("conf-sim").onclick = async () => {
+  dialogo.close();
+  if (!alvo) return;
+  const item = alvo;
+  item.classList.add("apagando");
+  msg.textContent = "apagando...";
+  try {
+    const r = await fetch("/api/registros/" + item.dataset.arquivo, { method: "DELETE" });
+    const d = await r.json();
+    if (!r.ok) { item.classList.remove("apagando"); msg.textContent = "Erro: " + d.erro; return; }
+    item.remove();
+    msg.textContent = d.publicado
+      ? `✓ "${item.dataset.titulo}" apagado (commit ${d.commit}). O site atualiza em ~1 min.`
+      : d.aviso ? "⚠ " + d.aviso : `✓ "${item.dataset.titulo}" apagado (publicação desligada).`;
+  } catch (e) {
+    item.classList.remove("apagando");
+    msg.textContent = "Erro de conexão com o app.";
+  }
+};
+</script>
+</body>
+</html>

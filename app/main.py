@@ -29,6 +29,7 @@ TMDB_API = "https://api.themoviedb.org/3"
 TMDB_IMG = "https://image.tmdb.org/t/p/w500"
 GENERO_ANIMACAO = 16
 TIPOS = ["filme", "serie", "anime", "animacao"]
+ROTULOS = {"filme": "Filme", "serie": "Série", "anime": "Anime", "animacao": "Animação"}
 
 app = Flask(__name__)
 
@@ -140,15 +141,49 @@ def git(*args: str) -> str:
 
 
 def publicar(arquivo: Path, review: dict) -> str:
-    if not (GITHUB_REPO and GITHUB_TOKEN):
-        raise RuntimeError("GITHUB_REPO e GITHUB_TOKEN precisam estar no .env")
-    remoto = f"https://x-access-token:{GITHUB_TOKEN}@github.com/{GITHUB_REPO}.git"
     git("add", str(arquivo.relative_to(REPO_DIR)))
     nota_txt = f"{review['nota']:g}".replace(".", ",")
     git("commit", "-m", f"assistido: {review['titulo']} ({nota_txt}/10)")
+    return enviar()
+
+
+def enviar() -> str:
+    """Puxa o que houver de novo no GitHub e envia os commits locais."""
+    if not (GITHUB_REPO and GITHUB_TOKEN):
+        raise RuntimeError("GITHUB_REPO e GITHUB_TOKEN precisam estar no .env")
+    remoto = f"https://x-access-token:{GITHUB_TOKEN}@github.com/{GITHUB_REPO}.git"
     git("pull", "--rebase", remoto, "main")
     git("push", remoto, "HEAD:main")
     return git("rev-parse", "--short", "HEAD").strip()
+
+
+def arquivo_seguro(rel: str) -> Path:
+    """Garante que o caminho pedido é um .yaml dentro de assistidos/."""
+    base = (REPO_DIR / "assistidos").resolve()
+    alvo = (base / rel).resolve()
+    if alvo.suffix != ".yaml" or base not in alvo.parents or not alvo.is_file():
+        raise ValueError("Registro não encontrado.")
+    return alvo
+
+
+def listar_registros(ano: str) -> list[dict]:
+    pasta = REPO_DIR / "assistidos" / ano
+    itens = []
+    for arq in pasta.glob("*.yaml"):
+        dados = yaml.safe_load(arq.read_text(encoding="utf-8")) or {}
+        itens.append({
+            "arquivo": f"{ano}/{arq.name}",
+            "titulo": dados.get("titulo"),
+            "tipo": ROTULOS.get(dados.get("tipo"), dados.get("tipo") or ""),
+            "temporada": dados.get("temporada"),
+            "nota": dados.get("nota"),
+            "capa": dados.get("capa"),
+            "ano": dados.get("ano"),
+            "assistido_em": str(dados.get("assistido_em", "")),
+            "ordem": dados.get("ordem") or 0,
+        })
+    itens.sort(key=lambda i: (i["assistido_em"], i["ordem"]), reverse=True)
+    return itens
 
 
 # ---------- Rotas ----------
@@ -157,6 +192,38 @@ def publicar(arquivo: Path, review: dict) -> str:
 def index():
     return render_template("index.html", hoje=date.today().isoformat(),
                            publicar=PUBLICAR, token_ok=bool(TMDB_TOKEN))
+
+
+@app.get("/registros")
+def registros():
+    pasta = REPO_DIR / "assistidos"
+    anos = sorted((p.name for p in pasta.iterdir() if p.is_dir() and p.name.isdigit()), reverse=True)
+    ano = request.args.get("ano") or (anos[0] if anos else str(date.today().year))
+    return render_template("registros.html", anos=anos, ano=ano,
+                           itens=listar_registros(ano), publicar=PUBLICAR)
+
+
+@app.delete("/api/registros/<path:rel>")
+def api_apagar(rel):
+    try:
+        arquivo = arquivo_seguro(rel)
+    except ValueError as e:
+        return jsonify({"erro": str(e)}), 404
+    titulo = (yaml.safe_load(arquivo.read_text(encoding="utf-8")) or {}).get("titulo", arquivo.stem)
+
+    if not PUBLICAR:
+        arquivo.unlink()
+        return jsonify({"apagado": True, "publicado": False})
+    try:
+        git("rm", "-q", str(arquivo.relative_to(REPO_DIR)))
+        git("commit", "-m", f"remove: {titulo}")
+    except RuntimeError as e:
+        return jsonify({"erro": f"Não consegui apagar: {e}"}), 500
+    try:
+        return jsonify({"apagado": True, "publicado": True, "commit": enviar()})
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        return jsonify({"apagado": True, "publicado": False,
+                        "aviso": f"Apagado, mas não publicado: {e}"})
 
 
 @app.get("/api/buscar")
