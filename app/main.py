@@ -6,6 +6,7 @@ YAML em assistidos/<ano>/<titulo>.yaml e (opcionalmente) faz commit + push.
 import os
 import re
 import subprocess
+import time
 import unicodedata
 from datetime import date
 from pathlib import Path
@@ -106,8 +107,8 @@ def montar_review(d: dict) -> dict:
     titulo = (d.get("titulo") or "").strip()
     if not titulo:
         raise ValueError("Escolha um título.")
-    # só mês e ano importam: guarda sempre o dia 1 (2026-05 -> 2026-05-01)
-    assistido_em = (d.get("assistido_em") or date.today().isoformat())[:7] + "-01"
+    # só o ano importa: guarda sempre 1º de janeiro (2026 -> 2026-01-01)
+    assistido_em = str(d.get("assistido_em") or date.today().year)[:4] + "-01-01"
     date.fromisoformat(assistido_em)  # valida a data
     temporada = d.get("temporada")
     capa = d.get("capa")
@@ -126,6 +127,8 @@ def montar_review(d: dict) -> dict:
         "capa": capa,
         "tmdb_id": int(d["tmdb_id"]) if d.get("tmdb_id") else None,
         "tmdb_tipo": d.get("tmdb_tipo") if d.get("tmdb_tipo") in ("movie", "tv") else None,
+        # ordem de cadastro dentro do ano (o mais novo aparece primeiro no site)
+        "ordem": int(time.time()),
     }
 
 
@@ -192,7 +195,7 @@ def listar_registros(ano: str) -> list[dict]:
 
 @app.get("/")
 def index():
-    return render_template("index.html", hoje=date.today().isoformat()[:7],
+    return render_template("index.html", hoje=date.today().year,
                            publicar=PUBLICAR, token_ok=bool(TMDB_TOKEN))
 
 

@@ -1,12 +1,12 @@
-titulo: Homem Aranha Sem Volta Pra Casa
-titulo_original: null
+titulo: 'Homem-Aranha: Sem Volta Para Casa'
+titulo_original: 'Spider-Man: No Way Home'
 tipo: filme
-ano: null
+ano: 2021
 temporada: null
 nota: 9
 assistido_em: '2024-01-01'
 comentario: null
-capa: null
-tmdb_id: null
-tmdb_tipo: null
+capa: https://image.tmdb.org/t/p/w500/xaKydnMw6wR1MBAjS5seGPVusbs.jpg
+tmdb_id: 634649
+tmdb_tipo: movie
 ordem: 44

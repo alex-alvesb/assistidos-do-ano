@@ -58,8 +58,10 @@
 
     <div class="grade2">
       <div class="campo">
-        <label for="data" class="rotulo">Assistido em</label>
-        <input id="data" type="month" value="{{ hoje }}" max="{{ hoje }}">
+        <label for="data" class="rotulo">Ano em que assistiu</label>
+        <select id="data">
+          {% for a in range(hoje|int, 1989, -1) %}<option value="{{ a }}">{{ a }}</option>{% endfor %}
+        </select>
       </div>
       <div class="campo">
         <label for="temporada" class="rotulo">Temporada (série/anime)</label>
@@ -200,7 +202,7 @@ $("salvar").onclick = async () => {
   $("salvar").disabled = true;
   msg.textContent = "salvando...";
   const corpo = { ...estado.item, tipo: estado.tipo, nota: notaFinal(),
-    assistido_em: $("data").value ? $("data").value + "-01" : null, temporada: $("temporada").value || null,
+    assistido_em: $("data").value + "-01-01", temporada: $("temporada").value || null,
     comentario: $("comentario").value };
   try {
     const r = await fetch("/api/salvar", { method: "POST",

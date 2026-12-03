@@ -22,9 +22,8 @@ nav{display:flex;flex-wrap:wrap;gap:20px;font-size:13px}
 nav a.atual{color:var(--lima)}
 .hero{display:flex;flex-wrap:wrap;gap:32px;align-items:flex-end;padding:40px 0 32px}
 .hero>div:first-child{flex:999 1 520px;min-width:0}
-h1{margin:8px 0 0;font-family:Anton,sans-serif;font-weight:400;font-size:clamp(64px,12vw,168px);line-height:.85;text-transform:uppercase}
+h1{margin:0;font-family:Anton,sans-serif;font-weight:400;font-size:clamp(56px,10vw,136px);line-height:.95;text-transform:uppercase}
 h1 span{color:var(--lima)}
-.prompt{font-size:13px;color:var(--cinza)}
 .stats{flex:1 1 280px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .stat{border:1px solid var(--borda);padding:16px}
 .stat b{display:block;font-family:Anton,sans-serif;font-weight:400;font-size:40px}
@@ -49,7 +48,8 @@ h1 span{color:var(--lima)}
 .capa .linha{display:flex;justify-content:space-between;align-items:flex-end}
 .selo{background:var(--preto);font-size:13px;padding:4px 8px}
 .nota{background:var(--preto);color:var(--lima);font-family:Anton,sans-serif;font-size:34px;line-height:1;padding:3px 9px}
-.meta{font-size:11px;color:var(--cinza)}
+.meta{font-size:13px;color:var(--cinza)}
+.linha-meta{display:block;line-height:1.5}
 .titulo{font-family:Anton,sans-serif;font-size:22px;line-height:1.05;text-transform:uppercase}
 .comentario{font-size:14px;line-height:1.45;color:#C9C7C2;margin:0}
 .vazio{color:var(--cinza);padding:40px 0}
@@ -69,7 +69,6 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
 
   <section class="hero">
     <div>
-      <div class="prompt mono">alex@assistidos:~$ ls {{ "*" if geral else ano }}/</div>
       <h1>Assistidos<br><span>{{ "Geral" if geral else ano }}</span></h1>
     </div>
     <div class="stats">
@@ -100,10 +99,10 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
     {% for i in itens %}
     <article class="item{{ ' lancamento' if i.lancamento }}" data-busca="{{ i.busca }}" data-tipo="{{ i.tipo }}" data-nota="{{ i.nota }}" data-pos="{{ loop.index }}">
       <div class="capa" {% if i.capa %}style="background-image:url('{{ i.capa }}')"{% endif %} role="img" aria-label="Capa de {{ i.titulo }}">
-        {% if i.lancamento %}<span class="selo-lanc mono">LANÇAMENTO</span>{% endif %}
+        {% if i.lancamento and not geral %}<span class="selo-lanc mono">LANÇAMENTO</span>{% endif %}
         <div class="linha"><span class="selo mono">{{ i.rotulo | upper }}{% if i.temporada %} · T{{ i.temporada }}{% endif %}</span><span class="nota">{{ i.nota_txt }}</span></div>
       </div>
-      <div class="meta mono">{% if geral %}assistido {{ i.data_txt }}{% else %}{{ i.numero }}{% endif %}{% if i.ano %} · {{ i.ano }}{% endif %}</div>
+      <div class="meta mono">{% if geral %}<span class="linha-meta">assistido {{ i.data_txt }}</span>{% if i.ano %}<span class="linha-meta">lançamento {{ i.ano }}</span>{% endif %}{% else %}{{ i.numero }}{% if i.ano %} · {{ i.ano }}{% endif %}{% endif %}</div>
       <div class="titulo">{{ i.titulo }}</div>
       {% if i.comentario %}<p class="comentario">{{ i.comentario }}</p>{% endif %}
     </article>

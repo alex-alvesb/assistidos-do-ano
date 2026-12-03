@@ -22,7 +22,7 @@ h1 { margin: 6px 0 0; font-family: Anton, sans-serif; font-size: 60px; line-heig
 
 .campo { display: flex; flex-direction: column; gap: 8px; position: relative; }
 .rotulo { font-family: "JetBrains Mono", monospace; font-size: 12px; color: var(--cinza); text-transform: uppercase; }
-input, textarea { background: var(--painel); border: 1px solid var(--borda); color: var(--texto); padding: 13px 15px; font-size: 16px; font-family: inherit; color-scheme: dark; }
+input, textarea, select { background: var(--painel); border: 1px solid var(--borda); color: var(--texto); padding: 13px 15px; font-size: 16px; font-family: inherit; color-scheme: dark; }
 input:focus, textarea:focus { outline: none; border-color: var(--lima); }
 #busca { font-size: 18px; }
 .grade2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

@@ -15,7 +15,6 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 RAIZ = Path(__file__).resolve().parent.parent
 SAIDA = RAIZ / "_site"
-MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 ROTULOS = {"filme": "Filme", "serie": "Série", "anime": "Anime", "animacao": "Animação"}
 
 
@@ -40,9 +39,7 @@ def carregar() -> dict[str, list[dict]]:
         ano_visto = item["assistido_em"][:4]
         # assistido no mesmo ano em que lançou (ou em que saiu a temporada)
         item["lancamento"] = bool(item.get("ano")) and str(item["ano"]) == ano_visto
-        # registros importados das planilhas só têm o ano; os cadastrados têm mês
-        mes = int(item["assistido_em"][5:7])
-        item["data_txt"] = ano_visto if item.get("ordem") else f"{MESES[mes - 1]}/{ano_visto}"
+        item["data_txt"] = ano_visto  # padronizado: só o ano
         campos = ("titulo", "titulo_original", "comentario")
         item["busca"] = normalizar(" ".join(str(item.get(k) or "") for k in campos))
         por_ano[item["assistido_em"][:4]].append(item)
