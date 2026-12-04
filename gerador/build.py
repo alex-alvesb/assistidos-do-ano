@@ -4,6 +4,7 @@ Uso: python gerador/build.py
 Cria uma página por ano (_site/2026/, _site/2025/...) e a página inicial
 com o ano mais recente.
 """
+import json
 import shutil
 import unicodedata
 from collections import defaultdict
@@ -104,6 +105,15 @@ def main() -> None:
     # página "Geral": todos os anos juntos, do mais recente para o mais antigo
     todos = [i for ano in anos for i in dados[ano]]
     gerar(SAIDA / "geral", "geral", todos, "../", geral=True)
+    # página "O que assistir?": as chaves ficam no navegador; aqui vão só os gêneros e o que já vi
+    vistos = {f"{i['tmdb_tipo']}:{i['tmdb_id']}": i["nota_txt"] for i in todos if i.get("tmdb_id")}
+    generos = sorted({n for nomes in GENEROS.values() for n in nomes} - {"Novela", "Reality"})
+    (SAIDA / "recomendar").mkdir()
+    (SAIDA / "recomendar" / "index.html").write_text(
+        env.get_template("recomendar.html").render(
+            anos=anos, raiz="../", generos=generos,
+            assistidos_json=json.dumps(vistos, ensure_ascii=False)),
+        encoding="utf-8")
     (SAIDA / ".nojekyll").touch()
     print(f"Site gerado em {SAIDA} — anos: {', '.join(anos) or 'nenhum'}")
 

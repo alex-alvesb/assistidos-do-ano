@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistidos do ano · O que assistir?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--preto:#0D0D0D;--painel:#161616;--borda:#2A2A2A;--texto:#EDEBE6;--cinza:#9A9893;--lima:#C8FF2E;--laranja:#FF5A1F}
+*{box-sizing:border-box}
+body{margin:0;background:var(--preto);color:var(--texto);font-family:Inter,sans-serif}
+a{color:var(--texto)}a:hover{color:var(--lima)}
+.mono{font-family:"JetBrains Mono",monospace}
+.faixa{background:var(--lima);color:var(--preto);font-size:12px;font-weight:600;padding:8px 32px}
+.wrap{max-width:1280px;margin:0 auto;padding:0 32px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px;padding-top:28px}
+.marca{font-family:Anton,sans-serif;font-size:26px;letter-spacing:1px;text-transform:uppercase;text-decoration:none}
+.marca span{color:var(--lima)}
+nav{display:flex;flex-wrap:wrap;gap:20px;font-size:13px}
+nav a.atual{color:var(--lima)}
+h1{margin:40px 0 28px;font-family:Anton,sans-serif;font-weight:400;font-size:clamp(52px,9vw,120px);line-height:.95;text-transform:uppercase}
+h1 span{color:var(--lima);display:block;margin-top:.08em}
+.bloco{border-top:3px solid var(--texto);padding:18px 0 8px}
+.rotulo{font-size:12px;color:var(--cinza);letter-spacing:1px;margin-bottom:12px}
+.opcoes{display:flex;flex-wrap:wrap;gap:8px}
+.opcoes button{min-height:44px;padding:0 16px;background:transparent;color:var(--texto);border:1px solid var(--borda);font:inherit;font-size:13px;cursor:pointer}
+.opcoes button[aria-pressed="true"]{background:var(--lima);color:var(--preto);border-color:var(--lima);font-weight:600}
+.acoes{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:24px 0}
+.btn{min-height:56px;padding:0 28px;background:var(--lima);color:var(--preto);border:none;font-family:Anton,sans-serif;font-size:22px;letter-spacing:1px;text-transform:uppercase;cursor:pointer}
+.btn:disabled{opacity:.5;cursor:wait}
+.btn-sec{min-height:44px;padding:0 16px;background:transparent;color:var(--texto);border:1px solid var(--borda);font:inherit;font-size:13px;cursor:pointer}
+.msg{font-size:13px;color:var(--cinza);margin:0}
+.msg.erro{color:var(--laranja)}
+.grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:28px 20px;padding-bottom:56px}
+.item{display:flex;flex-direction:column;gap:8px}
+.capa{aspect-ratio:2/3;background:#1C1C1C center/cover;position:relative;display:flex;flex-direction:column;justify-content:flex-end;padding:10px;text-decoration:none}
+.selo{background:var(--preto);font-size:13px;padding:4px 8px;align-self:flex-start}
+.visto{position:absolute;top:10px;left:10px;background:var(--lima);color:var(--preto);font-size:11px;font-weight:600;padding:3px 7px}
+.titulo{font-family:Anton,sans-serif;font-size:22px;line-height:1.05;text-transform:uppercase}
+.meta{font-size:12px;color:var(--cinza)}
+.notas{display:flex;gap:6px;flex-wrap:wrap}
+.nota{border:1px solid var(--borda);padding:4px 8px;font-size:13px}
+.nota b{color:var(--lima);font-weight:600}
+.sinopse{font-size:13px;line-height:1.45;color:#C9C7C2;margin:0;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.chaves{border:1px solid var(--borda);background:var(--painel);padding:20px;margin:0 0 24px;max-width:640px}
+.chaves[hidden]{display:none}
+.chaves h2{margin:0 0 6px;font-family:Anton,sans-serif;font-weight:400;font-size:26px;text-transform:uppercase}
+.chaves p{margin:0 0 14px;font-size:13px;line-height:1.5;color:#C9C7C2}
+.chaves label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--cinza);margin-bottom:12px}
+.chaves input{background:var(--preto);border:1px solid var(--borda);color:var(--texto);padding:12px;font:inherit;font-size:14px}
+.chaves input:focus{outline:none;border-color:var(--lima)}
+footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;padding:24px 32px}
+</style>
+</head>
+<body>
+<div class="faixa mono">● sugestões do TMDB com notas do IMDb e Rotten Tomatoes</div>
+<div class="wrap">
+  <header>
+    <a class="marca" href="{{ raiz }}">Assistidos <span>do ano</span></a>
+    <nav class="mono">
+      <a href="{{ raiz }}recomendar/" class="atual">O que assistir?</a>
+      <a href="{{ raiz }}geral/">Geral</a>
+      {% for a in anos %}<a href="{{ raiz }}{{ a }}/">{{ a }}</a>{% endfor %}
+    </nav>
+  </header>
+
+  <h1>O que devo<span>assistir?</span></h1>
+
+  <section class="chaves" id="chaves" hidden aria-labelledby="chaves-titulo">
+    <h2 id="chaves-titulo">Chaves das APIs</h2>
+    <p>Ficam guardadas só neste navegador (não vão para o GitHub). Precisa fazer isso uma vez por navegador.</p>
+    <label>Token do TMDB (o "API Read Access Token", ou a API Key)
+      <input id="k-tmdb" type="password" autocomplete="off"></label>
+    <label>Chave da OMDb (notas do IMDb e Rotten Tomatoes)
+      <input id="k-omdb" type="password" autocomplete="off"></label>
+    <div class="acoes" style="padding:4px 0 0">
+      <button type="button" class="btn-sec mono" id="k-salvar">salvar chaves</button>
+    </div>
+  </section>
+
+  <div class="bloco">
+    <div class="rotulo mono">TIPO (pode marcar mais de um)</div>
+    <div class="opcoes mono" id="tipos">
+      <button type="button" data-tipo="filme" aria-pressed="true">Filme</button>
+      <button type="button" data-tipo="serie" aria-pressed="false">Série</button>
+      <button type="button" data-tipo="anime" aria-pressed="false">Anime</button>
+      <button type="button" data-tipo="animacao" aria-pressed="false">Animação</button>
+    </div>
+  </div>
+  <div class="bloco">
+    <div class="rotulo mono">TEMA (pode marcar mais de um — a obra precisa ter todos)</div>
+    <div class="opcoes mono" id="temas">
+      {% for g in generos %}<button type="button" data-tema="{{ g }}" aria-pressed="false">{{ g }}</button>{% endfor %}
+    </div>
+  </div>
+
+  <div class="acoes">
+    <button type="button" class="btn" id="recomendar">Recomendação →</button>
+    <button type="button" class="btn-sec mono" id="trocar">trocar chaves</button>
+    <p class="msg mono" id="msg" role="status"></p>
+  </div>
+
+  <div class="grade" id="grade"></div>
+</div>
+<footer class="mono">Dados e capas: TMDB (este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB). Notas: OMDb.</footer>
+
+<script>
+const ASSISTIDOS = {{ assistidos_json | safe }};  // "movie:123" -> nota que eu dei
+// tema -> IDs de gênero no TMDB (filmes e séries usam IDs diferentes; null = não existe)
+const GENEROS = {
+  "Ação": {movie: 28, tv: 10759}, "Aventura": {movie: 12, tv: 10759}, "Comédia": {movie: 35, tv: 35},
+  "Crime": {movie: 80, tv: 80}, "Documentário": {movie: 99, tv: 99}, "Drama": {movie: 18, tv: 18},
+  "Família": {movie: 10751, tv: 10751}, "Fantasia": {movie: 14, tv: 10765}, "História": {movie: 36, tv: null},
+  "Terror": {movie: 27, tv: null}, "Música": {movie: 10402, tv: null}, "Mistério": {movie: 9648, tv: 9648},
+  "Romance": {movie: 10749, tv: null}, "Ficção científica": {movie: 878, tv: 10765},
+  "Suspense": {movie: 53, tv: null}, "Guerra": {movie: 10752, tv: 10768}, "Faroeste": {movie: 37, tv: 37},
+  "Política": {movie: null, tv: 10768}, "Infantil": {movie: null, tv: 10762},
+};
+const NOME_GENERO = {};
+for (const [nome, ids] of Object.entries(GENEROS)) for (const id of Object.values(ids)) if (id && !NOME_GENERO[id]) NOME_GENERO[id] = nome;
+const ROTULO = { filme: "Filme", serie: "Série", anime: "Anime", animacao: "Animação" };
+const $ = (id) => document.getElementById(id);
+
+// ---- chaves no navegador ----
+const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { sessionChaves[k] = v; } };
+const sessionChaves = {};
+const ler = (k) => { try { return localStorage.getItem(k) || sessionChaves[k] || ""; } catch (e) { return sessionChaves[k] || ""; } };
+function mostrarChaves(mostrar) {
+  $("chaves").hidden = !mostrar;
+  if (mostrar) { $("k-tmdb").value = ler("tmdb"); $("k-omdb").value = ler("omdb"); }
+}
+$("k-salvar").onclick = () => {
+  guardar("tmdb", $("k-tmdb").value.trim()); guardar("omdb", $("k-omdb").value.trim());
+  mostrarChaves(false); $("msg").textContent = "Chaves salvas neste navegador.";
+};
+$("trocar").onclick = () => mostrarChaves($("chaves").hidden);
+if (!ler("tmdb")) mostrarChaves(true);
+
+// ---- botões de tipo e tema ----
+document.querySelectorAll("#tipos button, #temas button").forEach(b => b.onclick = () =>
+  b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"));
+const marcados = (sel, attr) => [...document.querySelectorAll(sel + ' button[aria-pressed="true"]')].map(b => b.dataset[attr]);
+
+// ---- APIs ----
+async function tmdb(caminho, params = {}) {
+  const token = ler("tmdb");
+  const longo = token.startsWith("eyJ");
+  const url = new URL("https://api.themoviedb.org/3" + caminho);
+  Object.entries({ language: "pt-BR", ...params, ...(longo ? {} : { api_key: token }) })
+    .forEach(([k, v]) => url.searchParams.set(k, v));
+  const r = await fetch(url, longo ? { headers: { Authorization: "Bearer " + token } } : {});
+  if (r.status === 401) throw new Error("Token do TMDB recusado. Clique em 'trocar chaves'.");
+  if (!r.ok) throw new Error("TMDB respondeu " + r.status);
+  return r.json();
+}
+async function omdb(imdbId) {
+  const key = ler("omdb");
+  if (!key || !imdbId) return {};
+  try {
+    const r = await fetch(`https://www.omdbapi.com/?i=${imdbId}&apikey=${encodeURIComponent(key)}`);
+    const d = await r.json();
+    if (d.Response === "False") return {};
+    const rt = (d.Ratings || []).find(x => x.Source === "Rotten Tomatoes");
+    return { imdb: d.imdbRating && d.imdbRating !== "N/A" ? d.imdbRating : null, rt: rt ? rt.Value : null };
+  } catch (e) { return {}; }
+}
+
+// cada tipo vira uma ou mais buscas no "discover" do TMDB
+function consultas(tipos, temas) {
+  const lista = [];
+  const ids = (media) => temas.map(t => GENEROS[t][media]);
+  const pode = (media) => ids(media).every(Boolean);
+  for (const tipo of tipos) {
+    if (tipo === "filme" && pode("movie")) lista.push({ tipo, media: "movie", generos: ids("movie"), sem: "16" });
+    if (tipo === "serie" && pode("tv")) lista.push({ tipo, media: "tv", generos: ids("tv"), sem: "16" });
+    if (tipo === "anime" && pode("tv")) lista.push({ tipo, media: "tv", generos: [16, ...ids("tv")], lingua: "ja" });
+    if (tipo === "animacao") {
+      if (pode("movie")) lista.push({ tipo, media: "movie", generos: [16, ...ids("movie")], semJa: true });
+      if (pode("tv")) lista.push({ tipo, media: "tv", generos: [16, ...ids("tv")], semJa: true });
+    }
+  }
+  return lista;
+}
+
+async function buscar(c) {
+  const params = {
+    with_genres: [...new Set(c.generos)].join(","), sort_by: "vote_average.desc",
+    "vote_count.gte": c.media === "movie" ? 400 : 150, include_adult: "false",
+  };
+  if (c.sem) params.without_genres = c.sem;
+  if (c.lingua) params.with_original_language = c.lingua;
+  const primeira = await tmdb(`/discover/${c.media}`, params);
+  // sorteia uma das 5 primeiras páginas para variar a cada clique
+  const pagina = 1 + Math.floor(Math.random() * Math.min(5, primeira.total_pages || 1));
+  const dados = pagina === 1 ? primeira : await tmdb(`/discover/${c.media}`, { ...params, page: pagina });
+  return (dados.results || [])
+    .filter(r => !(c.semJa && r.original_language === "ja"))
+    .map(r => ({ ...r, tipo: c.tipo, media: c.media }));
+}
+
+function embaralhar(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+function card(r, notas) {
+  const el = document.createElement("article");
+  el.className = "item";
+  const link = document.createElement("a");
+  link.className = "capa"; link.href = `https://www.themoviedb.org/${r.media}/${r.id}`;
+  link.target = "_blank"; link.rel = "noopener";
+  link.setAttribute("aria-label", "Ver " + (r.title || r.name) + " no TMDB");
+  if (r.poster_path) link.style.backgroundImage = `url(https://image.tmdb.org/t/p/w342${r.poster_path})`;
+  const visto = ASSISTIDOS[`${r.media}:${r.id}`];
+  if (visto !== undefined) { const v = document.createElement("span"); v.className = "visto mono"; v.textContent = "VOCÊ DEU " + visto; link.append(v); }
+  const selo = document.createElement("span"); selo.className = "selo mono"; selo.textContent = ROTULO[r.tipo].toUpperCase(); link.append(selo);
+
+  const data = r.release_date || r.first_air_date || "";
+  const meta = document.createElement("div"); meta.className = "meta mono";
+  meta.textContent = [data.slice(0, 4), ...(r.genre_ids || []).map(g => NOME_GENERO[g]).filter(Boolean)]
+    .filter((x, i, a) => x && a.indexOf(x) === i).join(" · ");
+  const titulo = document.createElement("div"); titulo.className = "titulo"; titulo.textContent = r.title || r.name;
+  const nt = document.createElement("div"); nt.className = "notas mono";
+  const imdb = document.createElement("span"); imdb.className = "nota"; imdb.innerHTML = "IMDb <b></b>";
+  imdb.querySelector("b").textContent = notas.imdb ? notas.imdb.replace(".", ",") : "—";
+  const rt = document.createElement("span"); rt.className = "nota"; rt.innerHTML = "Rotten <b></b>";
+  rt.querySelector("b").textContent = notas.rt || "—";
+  nt.append(imdb, rt);
+  const sin = document.createElement("p"); sin.className = "sinopse"; sin.textContent = r.overview || "";
+  el.append(link, meta, titulo, nt, sin);
+  return el;
+}
+
+$("recomendar").onclick = async () => {
+  const msg = $("msg"); msg.className = "msg mono";
+  if (!ler("tmdb")) { mostrarChaves(true); msg.textContent = "Preencha as chaves primeiro."; return; }
+  const tipos = marcados("#tipos", "tipo"), temas = marcados("#temas", "tema");
+  if (!tipos.length) { msg.textContent = "Escolha pelo menos um tipo."; return; }
+  const lista = consultas(tipos, temas);
+  if (!lista.length) { msg.textContent = "O TMDB não tem essa combinação de tema para os tipos marcados (ex.: séries não têm o gênero Terror). Tente outro tema."; return; }
+  $("recomendar").disabled = true; msg.textContent = "procurando...";
+  $("grade").innerHTML = "";
+  try {
+    const resultados = embaralhar((await Promise.all(lista.map(buscar))).flat()).slice(0, 12);
+    if (!resultados.length) { msg.textContent = "Nada encontrado com essa combinação. Tente menos temas."; return; }
+    msg.textContent = "buscando notas do IMDb e Rotten Tomatoes...";
+    const notas = await Promise.all(resultados.map(async r => {
+      const d = await tmdb(`/${r.media}/${r.id}/external_ids`).catch(() => ({}));
+      return omdb(d.imdb_id);
+    }));
+    resultados.forEach((r, i) => $("grade").append(card(r, notas[i])));
+    const pulados = tipos.filter(t => !lista.some(c => c.tipo === t)).map(t => ROTULO[t]);
+    msg.textContent = `${resultados.length} sugestões. Clique de novo em "Recomendação" para sortear outras.`
+      + (pulados.length ? ` (${pulados.join(", ")}: o TMDB não tem esse tema para esse tipo)` : "")
+      + (ler("omdb") ? "" : " (sem chave da OMDb, as notas do IMDb/Rotten ficam vazias)");
+  } catch (e) {
+    msg.className = "msg mono erro"; msg.textContent = e.message;
+  } finally {
+    $("recomendar").disabled = false;
+  }
+};
+</script>
+</body>
+</html>
