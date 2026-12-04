@@ -113,6 +113,10 @@ def main() -> None:
             anos=anos, raiz="../",
             assistidos_json=json.dumps(vistos, ensure_ascii=False)),
         encoding="utf-8")
+    # notas do MyAnimeList baixadas pelo scripts/notas_mal.py (no GitHub Actions, toda semana)
+    mal = RAIZ / "cache_mal" / "mal.json"
+    if mal.exists():
+        shutil.copy(mal, SAIDA / "mal.json")
     (SAIDA / ".nojekyll").touch()
     print(f"Site gerado em {SAIDA} — anos: {', '.join(anos) or 'nenhum'}")
 

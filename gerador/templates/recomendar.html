@@ -127,7 +127,7 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
 
   <div class="grade" id="grade"></div>
 </div>
-<footer class="mono">Dados e capas: TMDB (este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB) e AniList. Notas: OMDb e MyAnimeList (via Jikan).</footer>
+<footer class="mono">Dados e capas: TMDB (este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB) e AniList. Notas: MDBList, OMDb, AniList e MyAnimeList (via Jikan).</footer>
 
 <script>
 const ASSISTIDOS = {{ assistidos_json | safe }};  // "movie:123" ou "tv:456" -> nota que eu dei
@@ -244,7 +244,6 @@ async function anilist(vars) {
   if (!r.ok) throw new Error("AniList respondeu " + r.status);
   return (await r.json()).data.Page;
 }
-// nota do MyAnimeList pelo Jikan (limite de 3 por segundo: vai uma de cada vez)
 // fetch que desiste depois de alguns segundos (evita a página ficar presa esperando)
 async function buscarComLimite(url, opcoes = {}, ms = 8000) {
   const ctrl = new AbortController();
@@ -317,59 +316,17 @@ function notasMdblist(item) {
            publico: pub != null ? pub + "%" : null, meta: meta != null ? String(meta) : null };
 }
 
-// nota MAL pelo MDBList, em lote, pelo ID do MyAnimeList (o Jikan não responde da sua rede)
-let diagMal = "";  // se não achar a nota, diz o que o MDBList devolveu
-async function malPeloMdblist(idsMal) {
-  const key = ler("mdb");
-  if (!key || !idsMal.length) return {};
-  const pedidos = new Set(idsMal.map(Number));
-  let amostra = "";
-  const notaMalDe = (item) => {
-    const notas = Array.isArray(item.ratings) ? item.ratings
-      : Object.entries(item.ratings || {}).map(([source, v]) => ({ source, ...(typeof v === "object" ? v : { value: v }) }));
-    const x = notas.find(r => /mal|myanimelist|anime/i.test(r.source || ""));
-    if (!x) return null;
-    const v = x.value ?? x.score;
-    if (v == null) return null;
-    return Number(v) > 10 ? Number(v) / 10 : Number(v);  // aceita 0-10 ou 0-100
-  };
-  // acha o ID do MAL no item, seja qual for o nome do campo
-  const idMalDe = (item) => {
-    const ids = item.ids || {};
-    for (const [k, v] of Object.entries(ids)) if (/mal|myanimelist/i.test(k) && pedidos.has(Number(v))) return Number(v);
-    for (const k of ["mal_id", "malid", "mal"]) if (pedidos.has(Number(item[k]))) return Number(item[k]);
-    return null;
-  };
+let diagMal = "";  // aviso quando a tabela de notas do MAL não carrega
+// notas do MAL baixadas toda semana pelo GitHub Actions (mal.json no próprio site)
+let tabelaMal = null;
+async function notasMalDoSite() {
+  if (tabelaMal) return tabelaMal;
   try {
-    let lista = await mdbLote("mal", "any", idsMal.map(Number));
-    // o lote às vezes volta sem as notas: aí consulta um por um, 4 de cada vez
-    if (!lista || !lista.some(x => x && notaMalDe(x) != null)) {
-      if (lista && lista[0]) amostra = Object.keys(lista[0]).slice(0, 8).join(",");
-      lista = [];
-      for (let i = 0; i < idsMal.length; i += 4) {
-        lista.push(...await Promise.all(idsMal.slice(i, i + 4).map(async id => {
-          try {
-            const r = await buscarComLimite(`https://api.mdblist.com/mal/any/${id}?apikey=${encodeURIComponent(key)}`, {}, 8000);
-            return r.ok ? { ...(await r.json()), _malPedido: Number(id) } : null;
-          } catch (e) { return null; }
-        })));
-      }
-    }
-    const saida = {};
-    lista.forEach((item, i) => {
-      if (!item) return;
-      // pelo ID; se a resposta não trouxer o ID, usa a mesma ordem do pedido
-      const id = item._malPedido ?? idMalDe(item) ?? (lista.length === idsMal.length ? Number(idsMal[i]) : null);
-      if (id != null) saida[id] = notaMalDe(item);
-    });
-    if (!Object.values(saida).some(v => v != null)) {
-      const achados = lista.filter(Boolean);
-      const fontes = [...new Set(achados.flatMap(x => Array.isArray(x.ratings) ? x.ratings.map(r => r.source) : Object.keys(x.ratings || {})))].join(", ");
-      const campos = achados[0] ? Object.keys(achados[0]).filter(k => k !== "_malPedido").slice(0, 10).join(",") : "";
-      diagMal = `MAL: ${achados.length}/${idsMal.length} achados, sem nota MAL (fontes: ${fontes || "nenhuma"}; campos: ${campos || amostra || "-"})`;
-    }
-    return saida;
-  } catch (e) { diagMal = "MAL: " + e.message; return {}; }
+    const r = await buscarComLimite("../mal.json", {}, 10000);
+    if (!r.ok) throw new Error(r.status);
+    tabelaMal = await r.json();
+  } catch (e) { diagMal = "MAL: não consegui carregar a tabela de notas do site"; return {}; }
+  return tabelaMal;
 }
 
 // nota do MyAnimeList pelo Jikan, com tempo limite (o Jikan às vezes fica lento)
@@ -580,12 +537,12 @@ $("recomendar").onclick = async () => {
       }));
       desenhar();
     });
-    // animes: nota MAL pelo MDBList (uma consulta só); quem faltar tenta o Jikan
+    // animes: nota MAL pela tabela do site; quem faltar tenta o Jikan
     const tarefaMal = (async () => {
       const animes = atuais.filter(r => r.fonte === "anilist");
       if (!animes.length) return;
-      const doMdb = await malPeloMdblist(animes.map(r => r.idMal).filter(Boolean));
-      for (const r of animes) if (doMdb[r.idMal] != null) r.mal = doMdb[r.idMal];
+      const tabela = await notasMalDoSite();
+      for (const r of animes) if (tabela[r.idMal] != null) r.mal = tabela[r.idMal];
       desenhar();
       let falhas = 0;
       for (const r of animes.filter(r => r.mal === undefined)) {

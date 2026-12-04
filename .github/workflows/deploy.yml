@@ -11,6 +11,8 @@ on:
       - "scripts/**"
       - ".github/workflows/deploy.yml"
   workflow_dispatch: {}
+  schedule:
+    - cron: "17 9 * * 1"  # toda segunda: atualiza as notas do MyAnimeList
 
 permissions:
   contents: read
@@ -38,6 +40,24 @@ jobs:
 
       - name: Validar YAMLs contra o schema
         run: python scripts/validar.py
+
+      - name: Semana atual
+        id: semana
+        run: echo "s=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache das notas do MyAnimeList
+        id: cache-mal
+        uses: actions/cache@v4
+        with:
+          path: cache_mal
+          key: mal-${{ steps.semana.outputs.s }}
+          restore-keys: mal-
+
+      - name: Baixar notas do MyAnimeList (Jikan)
+        if: steps.cache-mal.outputs.cache-hit != 'true'
+        run: python scripts/notas_mal.py --forcar
+        continue-on-error: true
+        timeout-minutes: 20
 
       - name: Gerar site
         run: python gerador/build.py

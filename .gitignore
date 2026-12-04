@@ -9,3 +9,6 @@ __pycache__/
 *.xlsx
 importacao.csv
 temas_sem_traducao.txt
+
+# notas do MyAnimeList (o GitHub Actions baixa toda semana)
+cache_mal/
