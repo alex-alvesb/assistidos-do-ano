@@ -111,6 +111,7 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
 
   <div class="acoes">
     <button type="button" class="btn" id="recomendar">Recomendação →</button>
+    <button type="button" class="btn-sec mono" id="aleatorio">aleatório</button>
     <button type="button" class="btn-sec mono" id="trocar">trocar chaves</button>
     <p class="msg mono" id="msg" role="status"></p>
   </div>
@@ -297,12 +298,40 @@ function notasMdblist(item) {
            publico: pub != null ? pub + "%" : null, meta: meta != null ? String(meta) : null };
 }
 
+// nota MAL pelo MDBList, em lote, pelo ID do MyAnimeList (o Jikan pode estar inacessível)
+async function malPeloMdblist(idsMal) {
+  const key = ler("mdb");
+  if (!key || !idsMal.length) return {};
+  const chave = `apikey=${encodeURIComponent(key)}`;
+  const nota = (item) => {
+    const x = (item.ratings || []).find(r => ["myanimelist", "mal"].includes(r.source));
+    return x && x.value != null ? Number(x.value) : null;
+  };
+  for (const provedor of ["mal", "myanimelist"]) {  // o nome do provedor na API pode variar
+    try {
+      const r = await buscarComLimite(`https://api.mdblist.com/${provedor}/any?${chave}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: idsMal }),
+      }, 12000);
+      if (!r.ok) continue;
+      const dados = await r.json();
+      const lista = Array.isArray(dados) ? dados : (dados.results || dados.items || []);
+      const saida = {};
+      for (const item of lista) {
+        const id = item?.ids?.mal ?? item?.ids?.myanimelist;
+        if (id) saida[id] = nota(item);
+      }
+      if (Object.keys(saida).length) return saida;
+    } catch (e) { /* tenta o próximo */ }
+  }
+  return {};
+}
+
 // nota do MyAnimeList pelo Jikan, com tempo limite (o Jikan às vezes fica lento)
 async function notaMal(idMal) {
   if (!idMal) return null;
   for (let tentativa = 0; tentativa < 2; tentativa++) {
     try {
-      const r = await buscarComLimite(`https://api.jikan.moe/v4/anime/${idMal}`, {}, 6000);
+      const r = await buscarComLimite(`https://api.jikan.moe/v4/anime/${idMal}`, {}, 4000);
       if (r.status === 429) { await espera(1500); continue; }
       if (!r.ok) return null;
       return (await r.json()).data?.score ?? null;
@@ -417,9 +446,10 @@ function card(r) {
     const n = r.notas;
     if (!n) { nt.append(chipNota("notas", "…")); }
     else {
-      nt.append(chipNota("IMDb", n.imdb ? virgula(n.imdb) : null),
-                chipNota(n.rt || !n.meta ? "Rotten" : "Metacritic", n.rt || n.meta));
-      if (n.publico) nt.append(chipNota("Público RT", n.publico));
+      nt.append(chipNota("IMDb", n.imdb ? virgula(n.imdb) : null));
+      // Rotten: crítica / público ("-" quando faltar). Sem nenhuma das duas, mostra o Metacritic
+      if (n.rt || n.publico || !n.meta) nt.append(chipNota("Rotten", `${n.rt || "-"} / ${n.publico || "-"}`));
+      else nt.append(chipNota("Metacritic", n.meta));
       nt.append(chipNota("TMDB", r.tmdbNota ? virgula(r.tmdbNota.toFixed(1)) : null));
     }
   }
@@ -445,6 +475,25 @@ document.querySelectorAll("#ordem button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#ordem button").forEach(x => x.setAttribute("aria-pressed", x === b));
   desenhar();
 });
+
+// ---- botão Aleatório: sorteia 1 tipo, 1 tema que combine com ele e 1 época ----
+const sortear = (lista) => lista[Math.floor(Math.random() * lista.length)];
+$("aleatorio").onclick = () => {
+  const tipo = sortear(["filme", "serie", "anime", "animacao"]);
+  const combina = {
+    filme: Object.keys(TEMAS).filter(t => TEMAS[t].movie),
+    serie: Object.keys(TEMAS).filter(t => TEMAS[t].tv),
+    animacao: Object.keys(TEMAS).filter(t => TEMAS[t].movie || TEMAS[t].tv),
+    anime: [...Object.keys(TEMAS).filter(t => TEMAS[t].al), ...Object.keys(TEMAS_ANIME)],
+  }[tipo];
+  const tema = sortear(combina), epoca = sortear(Object.keys(EPOCAS));
+  const marcar = (sel, attr, valor) => document.querySelectorAll(sel + " button")
+    .forEach(b => b.setAttribute("aria-pressed", b.dataset[attr] === valor));
+  marcar("#tipos", "tipo", tipo);
+  document.querySelectorAll("#temas button, #temas-anime button").forEach(b => b.setAttribute("aria-pressed", b.dataset.tema === tema));
+  marcar("#epocas", "epoca", epoca);
+  $("recomendar").click();
+};
 
 // ---- botão principal ----
 $("recomendar").onclick = async () => {
@@ -485,14 +534,19 @@ $("recomendar").onclick = async () => {
       }));
       desenhar();
     });
-    // animes: nota MAL, uma de cada vez (limite do Jikan), atualizando a tela a cada uma
+    // animes: nota MAL pelo MDBList (uma consulta só); quem faltar tenta o Jikan
     const tarefaMal = (async () => {
+      const animes = atuais.filter(r => r.fonte === "anilist");
+      if (!animes.length) return;
+      const doMdb = await malPeloMdblist(animes.map(r => r.idMal).filter(Boolean));
+      for (const r of animes) if (doMdb[r.idMal] != null) r.mal = doMdb[r.idMal];
+      desenhar();
       let falhas = 0;
-      for (const r of atuais.filter(r => r.fonte === "anilist")) {
-        r.mal = falhas >= 3 ? null : await notaMal(r.idMal);
+      for (const r of animes.filter(r => r.mal === undefined)) {
+        r.mal = falhas >= 2 ? null : await notaMal(r.idMal);
         falhas = r.mal == null && r.idMal ? falhas + 1 : 0;
         desenhar();
-        if (falhas < 3) await espera(400);
+        if (falhas < 2) await espera(400);
       }
     })();
     await Promise.all([...tarefasNotas, tarefaMal]);
