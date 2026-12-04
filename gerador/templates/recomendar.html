@@ -74,7 +74,9 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
     <p>Ficam guardadas só neste navegador (não vão para o GitHub). Precisa fazer isso uma vez por navegador.</p>
     <label>Token do TMDB (o "API Read Access Token", ou a API Key)
       <input id="k-tmdb" type="password" autocomplete="off"></label>
-    <label>Chave da OMDb (notas do IMDb e Rotten Tomatoes)
+    <label>Chave do MDBList (Rotten Tomatoes, IMDb, Metacritic)
+      <input id="k-mdb" type="password" autocomplete="off"></label>
+    <label>Chave da OMDb (opcional: usada só se o MDBList falhar)
       <input id="k-omdb" type="password" autocomplete="off"></label>
     <div class="acoes" style="padding:4px 0 0">
       <button type="button" class="btn-sec mono" id="k-salvar">salvar chaves</button>
@@ -187,10 +189,10 @@ const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { sess
 const ler = (k) => { try { return localStorage.getItem(k) || sessionChaves[k] || ""; } catch (e) { return sessionChaves[k] || ""; } };
 function mostrarChaves(mostrar) {
   $("chaves").hidden = !mostrar;
-  if (mostrar) { $("k-tmdb").value = ler("tmdb"); $("k-omdb").value = ler("omdb"); }
+  if (mostrar) { $("k-tmdb").value = ler("tmdb"); $("k-mdb").value = ler("mdb"); $("k-omdb").value = ler("omdb"); }
 }
 $("k-salvar").onclick = () => {
-  guardar("tmdb", $("k-tmdb").value.trim()); guardar("omdb", $("k-omdb").value.trim());
+  guardar("tmdb", $("k-tmdb").value.trim()); guardar("mdb", $("k-mdb").value.trim()); guardar("omdb", $("k-omdb").value.trim());
   mostrarChaves(false); $("msg").textContent = "Chaves salvas neste navegador.";
 };
 $("trocar").onclick = () => mostrarChaves($("chaves").hidden);
@@ -242,12 +244,51 @@ async function anilist(vars) {
   return (await r.json()).data.Page;
 }
 // nota do MyAnimeList pelo Jikan (limite de 3 por segundo: vai uma de cada vez)
+// fetch que desiste depois de alguns segundos (evita a página ficar presa esperando)
+async function buscarComLimite(url, opcoes = {}, ms = 8000) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try { return await fetch(url, { ...opcoes, signal: ctrl.signal }); } finally { clearTimeout(t); }
+}
+
+// MDBList: notas de vários títulos numa requisição só (movie ou show)
+async function mdblistLote(media, ids) {
+  const key = ler("mdb");
+  if (!key || !ids.length) return {};
+  const tipo = media === "movie" ? "movie" : "show";
+  try {
+    const r = await buscarComLimite(`https://api.mdblist.com/tmdb/${tipo}?apikey=${encodeURIComponent(key)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }),
+    }, 12000);
+    if (!r.ok) return {};
+    const dados = await r.json();
+    const lista = Array.isArray(dados) ? dados : (dados.results || dados.items || []);
+    const saida = {};
+    for (const item of lista) {
+      const id = item?.ids?.tmdb ?? item?.tmdbid ?? item?.tmdb_id;
+      if (id) saida[id] = notasMdblist(item);
+    }
+    return saida;
+  } catch (e) { return {}; }
+}
+function notasMdblist(item) {
+  const nota = (fonte) => {
+    const x = (item.ratings || []).find(r => r.source === fonte);
+    return x && x.value != null ? x.value : null;
+  };
+  const rt = nota("tomatoes"), pub = nota("popcorn"), meta = nota("metacritic"), imdb = nota("imdb");
+  return { imdb: imdb != null ? String(imdb) : null, rt: rt != null ? rt + "%" : null,
+           publico: pub != null ? pub + "%" : null, meta: meta != null ? String(meta) : null };
+}
+
+// nota do MyAnimeList pelo Jikan, com tempo limite (o Jikan às vezes fica lento)
 async function notaMal(idMal) {
   if (!idMal) return null;
-  for (let tentativa = 0; tentativa < 3; tentativa++) {
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
     try {
-      const r = await fetch(`https://api.jikan.moe/v4/anime/${idMal}`);
-      if (r.status === 429) { await espera(1200); continue; }
+      const r = await buscarComLimite(`https://api.jikan.moe/v4/anime/${idMal}`, {}, 6000);
+      if (r.status === 429) { await espera(1500); continue; }
+      if (!r.ok) return null;
       return (await r.json()).data?.score ?? null;
     } catch (e) { return null; }
   }
@@ -349,13 +390,17 @@ function card(r) {
   const titulo = document.createElement("div"); titulo.className = "titulo"; titulo.textContent = r.titulo;
   const nt = document.createElement("div"); nt.className = "notas mono";
   if (r.fonte === "anilist") {
-    nt.append(chipNota("MAL", r.mal ? virgula(r.mal.toFixed(2)) : null),
+    nt.append(chipNota("MAL", r.mal === undefined ? "…" : (r.mal ? virgula(r.mal.toFixed(2)) : null)),
               chipNota("AniList", r.anilistNota ? virgula(r.anilistNota.toFixed(1)) : null));
   } else {
-    const n = r.notas || {};
-    nt.append(chipNota("IMDb", n.imdb ? virgula(n.imdb) : null),
-              chipNota(n.rt || !n.meta ? "Rotten" : "Metacritic", n.rt || n.meta),
-              chipNota("TMDB", r.tmdbNota ? virgula(r.tmdbNota.toFixed(1)) : null));
+    const n = r.notas;
+    if (!n) { nt.append(chipNota("notas", "…")); }
+    else {
+      nt.append(chipNota("IMDb", n.imdb ? virgula(n.imdb) : null),
+                chipNota(n.rt || !n.meta ? "Rotten" : "Metacritic", n.rt || n.meta));
+      if (n.publico) nt.append(chipNota("Público RT", n.publico));
+      nt.append(chipNota("TMDB", r.tmdbNota ? virgula(r.tmdbNota.toFixed(1)) : null));
+    }
   }
   const sin = document.createElement("p"); sin.className = "sinopse"; sin.textContent = r.sinopse || "";
   el.append(link, meta, titulo, nt, sin);
@@ -399,19 +444,37 @@ $("recomendar").onclick = async () => {
     atuais = embaralhar((await Promise.all(tarefas)).flat())
       .filter(r => !vistos.has(r.chave) && vistos.add(r.chave)).slice(0, TOTAL);
     if (!atuais.length) { msg.textContent = "Nada encontrado com essa combinação. Tente menos temas."; return; }
-    msg.textContent = "buscando notas...";
-    // filmes/séries: IMDb e Rotten pela OMDb (em paralelo)
-    await Promise.all(atuais.filter(r => !r.fonte).map(async r => {
-      const ext = await tmdb(`/${r.media}/${r.id}/external_ids`).catch(() => ({}));
-      r.notas = await omdb(ext.imdb_id);
-    }));
-    // animes: nota MAL, uma de cada vez por causa do limite do Jikan
-    for (const r of atuais.filter(r => r.fonte === "anilist")) {
-      r.mal = await notaMal(r.idMal);
-      await espera(350);
-    }
+    // mostra os cards já; as notas chegam depois
     document.querySelectorAll("#ordem button").forEach(x => x.setAttribute("aria-pressed", x.dataset.ordem === "sorteio"));
     desenhar(); $("ordem").hidden = false;
+    msg.textContent = "carregando notas...";
+
+    // filmes/séries: MDBList em lote (1 requisição por tipo); quem faltar tenta a OMDb
+    const tm = atuais.filter(r => !r.fonte);
+    const tarefasNotas = ["movie", "tv"].map(async media => {
+      const grupo = tm.filter(r => r.media === media);
+      const lote = await mdblistLote(media, grupo.map(r => r.id));
+      await Promise.all(grupo.map(async r => {
+        r.notas = lote[r.id];
+        if (!r.notas || (!r.notas.rt && !r.notas.imdb)) {
+          const ext = await tmdb(`/${r.media}/${r.id}/external_ids`).catch(() => ({}));
+          const o = await omdb(ext.imdb_id);
+          r.notas = { ...(r.notas || {}), ...Object.fromEntries(Object.entries(o).filter(([, v]) => v)) };
+        }
+      }));
+      desenhar();
+    });
+    // animes: nota MAL, uma de cada vez (limite do Jikan), atualizando a tela a cada uma
+    const tarefaMal = (async () => {
+      let falhas = 0;
+      for (const r of atuais.filter(r => r.fonte === "anilist")) {
+        r.mal = falhas >= 3 ? null : await notaMal(r.idMal);
+        falhas = r.mal == null && r.idMal ? falhas + 1 : 0;
+        desenhar();
+        if (falhas < 3) await espera(400);
+      }
+    })();
+    await Promise.all([...tarefasNotas, tarefaMal]);
     msg.textContent = (atuais.length < TOTAL ? `Só ${atuais.length} encontradas com essa combinação.` : `${TOTAL} sugestões.`)
       + ` Clique de novo em "Recomendação" para sortear outras.`
       + (pulados.length ? ` (${pulados.join(", ")} ficou de fora: não tem esse tema)` : "");
