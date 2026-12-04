@@ -117,7 +117,7 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
 
   <div class="ordem opcoes mono" id="ordem" hidden>
     <span class="rotulo mono" style="margin:0 8px 0 0;align-self:center">ORDENAR</span>
-    <button type="button" data-ordem="sorteio" aria-pressed="true">Sorteio</button>
+    <button type="button" data-ordem="sorteio" aria-pressed="true">Padrão</button>
     <button type="button" data-ordem="nota-desc" aria-pressed="false">Maior nota</button>
     <button type="button" data-ordem="nota-asc" aria-pressed="false">Menor nota</button>
     <button type="button" data-ordem="ano-desc" aria-pressed="false">Mais recente</button>
@@ -130,7 +130,7 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
 
 <script>
 const ASSISTIDOS = {{ assistidos_json | safe }};  // "movie:123" ou "tv:456" -> nota que eu dei
-const TOTAL = 20;  // sugestões por clique
+const TOTAL = 30;  // sugestões por clique
 
 // tema -> onde ele existe: IDs de gênero no TMDB (filme/série) e gênero (g) ou tag (t) no AniList
 const TEMAS = {
@@ -252,24 +252,40 @@ async function buscarComLimite(url, opcoes = {}, ms = 8000) {
 }
 
 // MDBList: notas de vários títulos numa requisição só (movie ou show)
+let erroMdb = "";  // motivo da última falha do MDBList (aparece na mensagem)
 async function mdblistLote(media, ids) {
   const key = ler("mdb");
   if (!key || !ids.length) return {};
   const tipo = media === "movie" ? "movie" : "show";
+  const base = `https://api.mdblist.com/tmdb/${tipo}`, chave = `apikey=${encodeURIComponent(key)}`;
+  const saida = {};
+  // 1º: tudo numa requisição só
   try {
-    const r = await buscarComLimite(`https://api.mdblist.com/tmdb/${tipo}?apikey=${encodeURIComponent(key)}`, {
+    const r = await buscarComLimite(`${base}?${chave}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }),
     }, 12000);
-    if (!r.ok) return {};
-    const dados = await r.json();
-    const lista = Array.isArray(dados) ? dados : (dados.results || dados.items || []);
-    const saida = {};
-    for (const item of lista) {
-      const id = item?.ids?.tmdb ?? item?.tmdbid ?? item?.tmdb_id;
-      if (id) saida[id] = notasMdblist(item);
-    }
-    return saida;
-  } catch (e) { return {}; }
+    if (r.ok) {
+      const dados = await r.json();
+      const lista = Array.isArray(dados) ? dados : (dados.results || dados.items || []);
+      for (const item of lista) {
+        const id = item?.ids?.tmdb ?? item?.tmdbid ?? item?.tmdb_id;
+        if (id && item.ratings) saida[id] = notasMdblist(item);
+      }
+    } else erroMdb = `MDBList respondeu ${r.status} (lote)`;
+  } catch (e) { erroMdb = "MDBList: a consulta em lote foi bloqueada ou demorou demais"; }
+  // 2º: quem faltou, um por um (4 de cada vez)
+  const faltam = ids.filter(id => !saida[id]);
+  for (let i = 0; i < faltam.length; i += 4) {
+    await Promise.all(faltam.slice(i, i + 4).map(async id => {
+      try {
+        const r = await buscarComLimite(`${base}/${id}?${chave}`, {}, 8000);
+        if (!r.ok) { erroMdb = `MDBList respondeu ${r.status}` + (r.status === 401 || r.status === 403 ? " (chave recusada?)" : r.status === 429 ? " (limite diário?)" : ""); return; }
+        const item = await r.json();
+        if (item && item.ratings) { saida[id] = notasMdblist(item); erroMdb = ""; }
+      } catch (e) { erroMdb = "MDBList: o navegador bloqueou a consulta ou ela demorou demais"; }
+    }));
+  }
+  return saida;
 }
 function notasMdblist(item) {
   const nota = (fonte) => {
@@ -337,6 +353,7 @@ async function buscarTmdb(c, epoca) {
       if (c.semJa && r.original_language === "ja") continue;
       const data = r.release_date || r.first_air_date || "";
       achados.push({ chave: `${c.media}:${r.id}`, tipo: c.tipo, media: c.media, id: r.id,
+        formato: c.tipo === "animacao" ? (c.media === "movie" ? "Filme" : "Série") : null,
         titulo: r.title || r.name, ano: +data.slice(0, 4) || null, sinopse: r.overview,
         capa: r.poster_path ? `https://image.tmdb.org/t/p/w342${r.poster_path}` : null,
         link: `https://www.themoviedb.org/${c.media}/${r.id}`,
@@ -363,6 +380,7 @@ async function buscarAnilist(c, epoca) {
   const dados = pg === 1 ? primeira : await anilist({ ...vars, page: pg });
   return dados.media.map(m => ({
     chave: `anilist:${m.id}`, tipo: "anime", fonte: "anilist", idMal: m.idMal,
+    formato: m.format === "MOVIE" ? "Filme" : (m.format === "TV" ? "Série" : m.format),
     titulo: m.title.english || m.title.romaji, ano: m.startDate?.year || null,
     sinopse: (m.description || "").replace(/<[^>]+>/g, ""), capa: m.coverImage?.large, link: m.siteUrl,
     generos: (m.genres || []).map(g => AL_PT[g] || g), anilistNota: m.averageScore ? m.averageScore / 10 : null,
@@ -384,7 +402,10 @@ function card(r) {
   if (r.capa) link.style.backgroundImage = `url(${r.capa})`;
   const visto = ASSISTIDOS[r.chave];
   if (visto !== undefined) { const v = document.createElement("span"); v.className = "visto mono"; v.textContent = "VOCÊ DEU " + visto; link.append(v); }
-  const selo = document.createElement("span"); selo.className = "selo mono"; selo.textContent = ROTULO[r.tipo].toUpperCase(); link.append(selo);
+  const selo = document.createElement("span"); selo.className = "selo mono";
+  // animação e anime podem ser filme ou série: mostra os dois
+  const formato = r.formato ? " · " + r.formato : "";
+  selo.textContent = (ROTULO[r.tipo] + formato).toUpperCase(); link.append(selo);
   const meta = document.createElement("div"); meta.className = "meta mono";
   meta.textContent = [r.ano, ...r.generos].filter(Boolean).join(" · ");
   const titulo = document.createElement("div"); titulo.className = "titulo"; titulo.textContent = r.titulo;
@@ -435,7 +456,7 @@ $("recomendar").onclick = async () => {
   const { lista, pulados } = consultas(tipos, temas);
   if (lista.some(c => !c.fonte) && !ler("tmdb")) { mostrarChaves(true); msg.textContent = "Preencha a chave do TMDB primeiro."; return; }
   if (!lista.length) { msg.textContent = "Nenhum dos tipos marcados tem essa combinação de temas. Tente outros temas."; return; }
-  $("recomendar").disabled = true; msg.textContent = "procurando...";
+  $("recomendar").disabled = true; msg.textContent = "procurando..."; erroMdb = "";
   $("grade").replaceChildren(); $("ordem").hidden = true;
   try {
     const tarefas = lista.flatMap(c => (epocas.length ? epocas : [null])
@@ -477,7 +498,8 @@ $("recomendar").onclick = async () => {
     await Promise.all([...tarefasNotas, tarefaMal]);
     msg.textContent = (atuais.length < TOTAL ? `Só ${atuais.length} encontradas com essa combinação.` : `${TOTAL} sugestões.`)
       + ` Clique de novo em "Recomendação" para sortear outras.`
-      + (pulados.length ? ` (${pulados.join(", ")} ficou de fora: não tem esse tema)` : "");
+      + (pulados.length ? ` (${pulados.join(", ")} ficou de fora: não tem esse tema)` : "")
+      + (erroMdb && ler("mdb") ? ` ⚠ ${erroMdb}` : "");
   } catch (e) {
     msg.className = "msg mono erro"; msg.textContent = e.message;
   } finally {
