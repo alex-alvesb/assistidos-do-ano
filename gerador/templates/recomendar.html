@@ -95,6 +95,17 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
     </div>
   </div>
 
+  <div class="bloco">
+    <div class="rotulo mono">ÉPOCA DE LANÇAMENTO (pode marcar mais de uma; nenhuma = qualquer época)</div>
+    <div class="opcoes mono" id="epocas">
+      <button type="button" data-epoca="ate1989" aria-pressed="false">Anos 80 ou antes</button>
+      <button type="button" data-epoca="1990" aria-pressed="false">Anos 90</button>
+      <button type="button" data-epoca="2000" aria-pressed="false">Anos 2000</button>
+      <button type="button" data-epoca="2010" aria-pressed="false">Anos 2010</button>
+      <button type="button" data-epoca="2020" aria-pressed="false">Anos 2020</button>
+    </div>
+  </div>
+
   <div class="acoes">
     <button type="button" class="btn" id="recomendar">Recomendação →</button>
     <button type="button" class="btn-sec mono" id="trocar">trocar chaves</button>
@@ -119,6 +130,12 @@ const GENEROS = {
 };
 const NOME_GENERO = {};
 for (const [nome, ids] of Object.entries(GENEROS)) for (const id of Object.values(ids)) if (id && !NOME_GENERO[id]) NOME_GENERO[id] = nome;
+const TOTAL = 20;  // sugestões por clique
+// época -> [de, até] (null = sem limite)
+const EPOCAS = {
+  ate1989: [null, "1989-12-31"], "1990": ["1990-01-01", "1999-12-31"], "2000": ["2000-01-01", "2009-12-31"],
+  "2010": ["2010-01-01", "2019-12-31"], "2020": ["2020-01-01", null],
+};
 const ROTULO = { filme: "Filme", serie: "Série", anime: "Anime", animacao: "Animação" };
 const $ = (id) => document.getElementById(id);
 
@@ -138,7 +155,7 @@ $("trocar").onclick = () => mostrarChaves($("chaves").hidden);
 if (!ler("tmdb")) mostrarChaves(true);
 
 // ---- botões de tipo e tema ----
-document.querySelectorAll("#tipos button, #temas button").forEach(b => b.onclick = () =>
+document.querySelectorAll("#tipos button, #temas button, #epocas button").forEach(b => b.onclick = () =>
   b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"));
 const marcados = (sel, attr) => [...document.querySelectorAll(sel + ' button[aria-pressed="true"]')].map(b => b.dataset[attr]);
 
@@ -162,7 +179,9 @@ async function omdb(imdbId) {
     const d = await r.json();
     if (d.Response === "False") return {};
     const rt = (d.Ratings || []).find(x => x.Source === "Rotten Tomatoes");
-    return { imdb: d.imdbRating && d.imdbRating !== "N/A" ? d.imdbRating : null, rt: rt ? rt.Value : null };
+    const meta = d.Metascore && d.Metascore !== "N/A" ? d.Metascore : null;
+    return { imdb: d.imdbRating && d.imdbRating !== "N/A" ? d.imdbRating : null,
+             rt: rt ? rt.Value : null, meta };
   } catch (e) { return {}; }
 }
 
@@ -183,20 +202,32 @@ function consultas(tipos, temas) {
   return lista;
 }
 
-async function buscar(c) {
+async function buscar(c, epoca) {
   const params = {
     with_genres: [...new Set(c.generos)].join(","), sort_by: "vote_average.desc",
     "vote_count.gte": c.media === "movie" ? 400 : 150, include_adult: "false",
   };
   if (c.sem) params.without_genres = c.sem;
   if (c.lingua) params.with_original_language = c.lingua;
+  if (epoca) {
+    const [de, ate] = EPOCAS[epoca];
+    const campo = c.media === "movie" ? "primary_release_date" : "first_air_date";
+    if (de) params[campo + ".gte"] = de;
+    if (ate) params[campo + ".lte"] = ate;
+    params["vote_count.gte"] = Math.round(params["vote_count.gte"] / 2);  // obras antigas têm menos votos
+  }
   const primeira = await tmdb(`/discover/${c.media}`, params);
-  // sorteia uma das 5 primeiras páginas para variar a cada clique
-  const pagina = 1 + Math.floor(Math.random() * Math.min(5, primeira.total_pages || 1));
-  const dados = pagina === 1 ? primeira : await tmdb(`/discover/${c.media}`, { ...params, page: pagina });
-  return (dados.results || [])
-    .filter(r => !(c.semJa && r.original_language === "ja"))
-    .map(r => ({ ...r, tipo: c.tipo, media: c.media }));
+  // páginas 1..10 em ordem sorteada, até juntar o suficiente (muda a cada clique)
+  const paginas = embaralhar([...Array(Math.min(10, primeira.total_pages || 1)).keys()].map(i => i + 1));
+  const achados = [];
+  for (const pg of paginas) {
+    const dados = pg === 1 ? primeira : await tmdb(`/discover/${c.media}`, { ...params, page: pg });
+    achados.push(...(dados.results || [])
+      .filter(r => !(c.semJa && r.original_language === "ja"))
+      .map(r => ({ ...r, tipo: c.tipo, media: c.media })));
+    if (achados.length >= TOTAL) break;
+  }
+  return achados;
 }
 
 function embaralhar(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -221,9 +252,13 @@ function card(r, notas) {
   const nt = document.createElement("div"); nt.className = "notas mono";
   const imdb = document.createElement("span"); imdb.className = "nota"; imdb.innerHTML = "IMDb <b></b>";
   imdb.querySelector("b").textContent = notas.imdb ? notas.imdb.replace(".", ",") : "—";
-  const rt = document.createElement("span"); rt.className = "nota"; rt.innerHTML = "Rotten <b></b>";
-  rt.querySelector("b").textContent = notas.rt || "—";
-  nt.append(imdb, rt);
+  // Rotten quando a OMDb tiver; se não, Metacritic (a OMDb não traz Rotten para muitos títulos)
+  const critica = document.createElement("span"); critica.className = "nota";
+  critica.innerHTML = (notas.rt || !notas.meta ? "Rotten" : "Metacritic") + " <b></b>";
+  critica.querySelector("b").textContent = notas.rt || notas.meta || "—";
+  const tm = document.createElement("span"); tm.className = "nota"; tm.innerHTML = "TMDB <b></b>";
+  tm.querySelector("b").textContent = r.vote_average ? r.vote_average.toFixed(1).replace(".", ",") : "—";
+  nt.append(imdb, critica, tm);
   const sin = document.createElement("p"); sin.className = "sinopse"; sin.textContent = r.overview || "";
   el.append(link, meta, titulo, nt, sin);
   return el;
@@ -233,13 +268,18 @@ $("recomendar").onclick = async () => {
   const msg = $("msg"); msg.className = "msg mono";
   if (!ler("tmdb")) { mostrarChaves(true); msg.textContent = "Preencha as chaves primeiro."; return; }
   const tipos = marcados("#tipos", "tipo"), temas = marcados("#temas", "tema");
+  const epocas = marcados("#epocas", "epoca");
   if (!tipos.length) { msg.textContent = "Escolha pelo menos um tipo."; return; }
   const lista = consultas(tipos, temas);
   if (!lista.length) { msg.textContent = "O TMDB não tem essa combinação de tema para os tipos marcados (ex.: séries não têm o gênero Terror). Tente outro tema."; return; }
   $("recomendar").disabled = true; msg.textContent = "procurando...";
   $("grade").innerHTML = "";
   try {
-    const resultados = embaralhar((await Promise.all(lista.map(buscar))).flat()).slice(0, 12);
+    const tarefas = lista.flatMap(c => (epocas.length ? epocas : [null]).map(e => buscar(c, e)));
+    const vistos = new Set();
+    const resultados = embaralhar((await Promise.all(tarefas)).flat())
+      .filter(r => { const k = r.media + ":" + r.id; if (vistos.has(k)) return false; vistos.add(k); return true; })
+      .slice(0, TOTAL);
     if (!resultados.length) { msg.textContent = "Nada encontrado com essa combinação. Tente menos temas."; return; }
     msg.textContent = "buscando notas do IMDb e Rotten Tomatoes...";
     const notas = await Promise.all(resultados.map(async r => {
@@ -248,7 +288,8 @@ $("recomendar").onclick = async () => {
     }));
     resultados.forEach((r, i) => $("grade").append(card(r, notas[i])));
     const pulados = tipos.filter(t => !lista.some(c => c.tipo === t)).map(t => ROTULO[t]);
-    msg.textContent = `${resultados.length} sugestões. Clique de novo em "Recomendação" para sortear outras.`
+    msg.textContent = (resultados.length < TOTAL ? `Só ${resultados.length} encontradas com essa combinação.` : `${TOTAL} sugestões.`)
+      + ` Clique de novo em "Recomendação" para sortear outras.`
       + (pulados.length ? ` (${pulados.join(", ")}: o TMDB não tem esse tema para esse tipo)` : "")
       + (ler("omdb") ? "" : " (sem chave da OMDb, as notas do IMDb/Rotten ficam vazias)");
   } catch (e) {
