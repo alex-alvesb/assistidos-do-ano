@@ -254,6 +254,30 @@ async function buscarComLimite(url, opcoes = {}, ms = 8000) {
 
 // MDBList: notas de vários títulos numa requisição só (movie ou show)
 let erroMdb = "";  // motivo da última falha do MDBList (aparece na mensagem)
+
+// Lote no MDBList. O navegador bloqueia POST em JSON (pede autorização prévia que a API não dá),
+// então manda como formulário (ids=1&ids=2...), que passa direto; se não der, tenta texto puro.
+async function mdbLote(provedor, tipo, ids) {
+  const url = `https://api.mdblist.com/${provedor}/${tipo}?apikey=${encodeURIComponent(ler("mdb"))}`;
+  const corpos = [
+    new URLSearchParams(ids.map(id => ["ids", String(id)])),
+    JSON.stringify({ ids }),  // texto puro (sem Content-Type de JSON)
+  ];
+  for (const body of corpos) {
+    try {
+      const r = await buscarComLimite(url, { method: "POST", body }, 12000);
+      if (r.status === 401 || r.status === 403) throw new Error(`MDBList respondeu ${r.status} (chave recusada?)`);
+      if (r.status === 429) throw new Error("MDBList: limite diário atingido");
+      if (!r.ok) continue;
+      const dados = await r.json();
+      const lista = Array.isArray(dados) ? dados : (dados.results || dados.items || []);
+      if (lista.length) return lista;
+    } catch (e) {
+      if (e.message.startsWith("MDBList")) throw e;
+    }
+  }
+  return null;  // nenhum formato funcionou
+}
 async function mdblistLote(media, ids) {
   const key = ler("mdb");
   if (!key || !ids.length) return {};
@@ -262,18 +286,13 @@ async function mdblistLote(media, ids) {
   const saida = {};
   // 1º: tudo numa requisição só
   try {
-    const r = await buscarComLimite(`${base}?${chave}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }),
-    }, 12000);
-    if (r.ok) {
-      const dados = await r.json();
-      const lista = Array.isArray(dados) ? dados : (dados.results || dados.items || []);
-      for (const item of lista) {
-        const id = item?.ids?.tmdb ?? item?.tmdbid ?? item?.tmdb_id;
-        if (id && item.ratings) saida[id] = notasMdblist(item);
-      }
-    } else erroMdb = `MDBList respondeu ${r.status} (lote)`;
-  } catch (e) { erroMdb = "MDBList: a consulta em lote foi bloqueada ou demorou demais"; }
+    const lista = await mdbLote("tmdb", tipo, ids) || [];
+    lista.forEach((item, i) => {
+      if (!item || !item.ratings) return;
+      const id = item?.ids?.tmdb ?? item?.tmdbid ?? item?.tmdb_id ?? (lista.length === ids.length ? ids[i] : null);
+      if (id) saida[id] = notasMdblist(item);
+    });
+  } catch (e) { erroMdb = e.message; return saida; }
   // 2º: quem faltou, um por um (4 de cada vez)
   const faltam = ids.filter(id => !saida[id]);
   for (let i = 0; i < faltam.length; i += 4) {
@@ -319,17 +338,23 @@ async function malPeloMdblist(idsMal) {
     return null;
   };
   try {
-    const r = await buscarComLimite(`https://api.mdblist.com/mal/any?apikey=${encodeURIComponent(key)}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: idsMal.map(Number) }),
-    }, 12000);
-    if (!r.ok) { diagMal = `MAL: MDBList respondeu ${r.status}`; return {}; }
-    const dados = await r.json();
-    const lista = Array.isArray(dados) ? dados : (dados.results || dados.items || []);
+    let lista = await mdbLote("mal", "any", idsMal.map(Number));
+    if (!lista) {  // lote não funcionou: um por um, 4 de cada vez
+      lista = [];
+      for (let i = 0; i < idsMal.length; i += 4) {
+        lista.push(...await Promise.all(idsMal.slice(i, i + 4).map(async id => {
+          try {
+            const r = await buscarComLimite(`https://api.mdblist.com/mal/any/${id}?apikey=${encodeURIComponent(key)}`, {}, 8000);
+            return r.ok ? { ...(await r.json()), _malPedido: Number(id) } : null;
+          } catch (e) { return null; }
+        })));
+      }
+    }
     const saida = {};
     lista.forEach((item, i) => {
       if (!item) return;
       // pelo ID; se a resposta não trouxer o ID, usa a mesma ordem do pedido
-      const id = idMalDe(item) ?? (lista.length === idsMal.length ? Number(idsMal[i]) : null);
+      const id = item._malPedido ?? idMalDe(item) ?? (lista.length === idsMal.length ? Number(idsMal[i]) : null);
       if (id != null) saida[id] = notaMalDe(item);
     });
     if (!Object.values(saida).some(v => v != null)) {
@@ -337,7 +362,7 @@ async function malPeloMdblist(idsMal) {
       diagMal = `MAL: o MDBList achou ${lista.length} animes mas sem nota MAL (fontes: ${fontes || "nenhuma"})`;
     }
     return saida;
-  } catch (e) { diagMal = "MAL: consulta ao MDBList falhou ou demorou demais"; return {}; }
+  } catch (e) { diagMal = "MAL: " + e.message; return {}; }
 }
 
 // nota do MyAnimeList pelo Jikan, com tempo limite (o Jikan às vezes fica lento)
