@@ -298,32 +298,46 @@ function notasMdblist(item) {
            publico: pub != null ? pub + "%" : null, meta: meta != null ? String(meta) : null };
 }
 
-// nota MAL pelo MDBList, em lote, pelo ID do MyAnimeList (o Jikan pode estar inacessível)
+// nota MAL pelo MDBList, em lote, pelo ID do MyAnimeList (o Jikan não responde da sua rede)
+let diagMal = "";  // se não achar a nota, diz o que o MDBList devolveu
 async function malPeloMdblist(idsMal) {
   const key = ler("mdb");
   if (!key || !idsMal.length) return {};
-  const chave = `apikey=${encodeURIComponent(key)}`;
-  const nota = (item) => {
-    const x = (item.ratings || []).find(r => ["myanimelist", "mal"].includes(r.source));
-    return x && x.value != null ? Number(x.value) : null;
+  const pedidos = new Set(idsMal.map(Number));
+  const notaMalDe = (item) => {
+    const x = (item.ratings || []).find(r => /mal|myanimelist|anime/i.test(r.source || ""));
+    if (!x) return null;
+    const v = x.value ?? x.score;
+    if (v == null) return null;
+    return Number(v) > 10 ? Number(v) / 10 : Number(v);  // aceita 0-10 ou 0-100
   };
-  for (const provedor of ["mal", "myanimelist"]) {  // o nome do provedor na API pode variar
-    try {
-      const r = await buscarComLimite(`https://api.mdblist.com/${provedor}/any?${chave}`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: idsMal }),
-      }, 12000);
-      if (!r.ok) continue;
-      const dados = await r.json();
-      const lista = Array.isArray(dados) ? dados : (dados.results || dados.items || []);
-      const saida = {};
-      for (const item of lista) {
-        const id = item?.ids?.mal ?? item?.ids?.myanimelist;
-        if (id) saida[id] = nota(item);
-      }
-      if (Object.keys(saida).length) return saida;
-    } catch (e) { /* tenta o próximo */ }
-  }
-  return {};
+  // acha o ID do MAL no item, seja qual for o nome do campo
+  const idMalDe = (item) => {
+    const ids = item.ids || {};
+    for (const [k, v] of Object.entries(ids)) if (/mal|myanimelist/i.test(k) && pedidos.has(Number(v))) return Number(v);
+    for (const k of ["mal_id", "malid", "mal"]) if (pedidos.has(Number(item[k]))) return Number(item[k]);
+    return null;
+  };
+  try {
+    const r = await buscarComLimite(`https://api.mdblist.com/mal/any?apikey=${encodeURIComponent(key)}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: idsMal.map(Number) }),
+    }, 12000);
+    if (!r.ok) { diagMal = `MAL: MDBList respondeu ${r.status}`; return {}; }
+    const dados = await r.json();
+    const lista = Array.isArray(dados) ? dados : (dados.results || dados.items || []);
+    const saida = {};
+    lista.forEach((item, i) => {
+      if (!item) return;
+      // pelo ID; se a resposta não trouxer o ID, usa a mesma ordem do pedido
+      const id = idMalDe(item) ?? (lista.length === idsMal.length ? Number(idsMal[i]) : null);
+      if (id != null) saida[id] = notaMalDe(item);
+    });
+    if (!Object.values(saida).some(v => v != null)) {
+      const fontes = [...new Set(lista.flatMap(x => (x?.ratings || []).map(r => r.source)))].join(", ");
+      diagMal = `MAL: o MDBList achou ${lista.length} animes mas sem nota MAL (fontes: ${fontes || "nenhuma"})`;
+    }
+    return saida;
+  } catch (e) { diagMal = "MAL: consulta ao MDBList falhou ou demorou demais"; return {}; }
 }
 
 // nota do MyAnimeList pelo Jikan, com tempo limite (o Jikan às vezes fica lento)
@@ -505,7 +519,7 @@ $("recomendar").onclick = async () => {
   const { lista, pulados } = consultas(tipos, temas);
   if (lista.some(c => !c.fonte) && !ler("tmdb")) { mostrarChaves(true); msg.textContent = "Preencha a chave do TMDB primeiro."; return; }
   if (!lista.length) { msg.textContent = "Nenhum dos tipos marcados tem essa combinação de temas. Tente outros temas."; return; }
-  $("recomendar").disabled = true; msg.textContent = "procurando..."; erroMdb = "";
+  $("recomendar").disabled = true; msg.textContent = "procurando..."; erroMdb = ""; diagMal = "";
   $("grade").replaceChildren(); $("ordem").hidden = true;
   try {
     const tarefas = lista.flatMap(c => (epocas.length ? epocas : [null])
@@ -553,7 +567,8 @@ $("recomendar").onclick = async () => {
     msg.textContent = (atuais.length < TOTAL ? `Só ${atuais.length} encontradas com essa combinação.` : `${TOTAL} sugestões.`)
       + ` Clique de novo em "Recomendação" para sortear outras.`
       + (pulados.length ? ` (${pulados.join(", ")} ficou de fora: não tem esse tema)` : "")
-      + (erroMdb && ler("mdb") ? ` ⚠ ${erroMdb}` : "");
+      + (erroMdb && ler("mdb") ? ` ⚠ ${erroMdb}` : "")
+      + (diagMal ? ` ⚠ ${diagMal}` : "");
   } catch (e) {
     msg.className = "msg mono erro"; msg.textContent = e.message;
   } finally {
