@@ -323,8 +323,11 @@ async function malPeloMdblist(idsMal) {
   const key = ler("mdb");
   if (!key || !idsMal.length) return {};
   const pedidos = new Set(idsMal.map(Number));
+  let amostra = "";
   const notaMalDe = (item) => {
-    const x = (item.ratings || []).find(r => /mal|myanimelist|anime/i.test(r.source || ""));
+    const notas = Array.isArray(item.ratings) ? item.ratings
+      : Object.entries(item.ratings || {}).map(([source, v]) => ({ source, ...(typeof v === "object" ? v : { value: v }) }));
+    const x = notas.find(r => /mal|myanimelist|anime/i.test(r.source || ""));
     if (!x) return null;
     const v = x.value ?? x.score;
     if (v == null) return null;
@@ -339,7 +342,9 @@ async function malPeloMdblist(idsMal) {
   };
   try {
     let lista = await mdbLote("mal", "any", idsMal.map(Number));
-    if (!lista) {  // lote não funcionou: um por um, 4 de cada vez
+    // o lote às vezes volta sem as notas: aí consulta um por um, 4 de cada vez
+    if (!lista || !lista.some(x => x && notaMalDe(x) != null)) {
+      if (lista && lista[0]) amostra = Object.keys(lista[0]).slice(0, 8).join(",");
       lista = [];
       for (let i = 0; i < idsMal.length; i += 4) {
         lista.push(...await Promise.all(idsMal.slice(i, i + 4).map(async id => {
@@ -358,8 +363,10 @@ async function malPeloMdblist(idsMal) {
       if (id != null) saida[id] = notaMalDe(item);
     });
     if (!Object.values(saida).some(v => v != null)) {
-      const fontes = [...new Set(lista.flatMap(x => (x?.ratings || []).map(r => r.source)))].join(", ");
-      diagMal = `MAL: o MDBList achou ${lista.length} animes mas sem nota MAL (fontes: ${fontes || "nenhuma"})`;
+      const achados = lista.filter(Boolean);
+      const fontes = [...new Set(achados.flatMap(x => Array.isArray(x.ratings) ? x.ratings.map(r => r.source) : Object.keys(x.ratings || {})))].join(", ");
+      const campos = achados[0] ? Object.keys(achados[0]).filter(k => k !== "_malPedido").slice(0, 10).join(",") : "";
+      diagMal = `MAL: ${achados.length}/${idsMal.length} achados, sem nota MAL (fontes: ${fontes || "nenhuma"}; campos: ${campos || amostra || "-"})`;
     }
     return saida;
   } catch (e) { diagMal = "MAL: " + e.message; return {}; }
