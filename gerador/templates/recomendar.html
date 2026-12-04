@@ -43,6 +43,8 @@ h1 span{color:var(--lima);display:block;margin-top:.08em}
 .nota{border:1px solid var(--borda);padding:4px 8px;font-size:13px}
 .nota b{color:var(--lima);font-weight:600}
 .sinopse{font-size:13px;line-height:1.45;color:#C9C7C2;margin:0;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.ordem{padding:0 0 20px}
+.ordem[hidden]{display:none}
 .chaves{border:1px solid var(--borda);background:var(--painel);padding:20px;margin:0 0 24px;max-width:640px}
 .chaves[hidden]{display:none}
 .chaves h2{margin:0 0 6px;font-family:Anton,sans-serif;font-weight:400;font-size:26px;text-transform:uppercase}
@@ -54,7 +56,7 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
 </style>
 </head>
 <body>
-<div class="faixa mono">● sugestões do TMDB com notas do IMDb e Rotten Tomatoes</div>
+<div class="faixa mono">● filmes e séries do TMDB · animes do AniList com nota do MyAnimeList</div>
 <div class="wrap">
   <header>
     <a class="marca" href="{{ raiz }}">Assistidos <span>do ano</span></a>
@@ -80,7 +82,7 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
   </section>
 
   <div class="bloco">
-    <div class="rotulo mono">TIPO (pode marcar mais de um)</div>
+    <div class="rotulo mono">TIPO</div>
     <div class="opcoes mono" id="tipos">
       <button type="button" data-tipo="filme" aria-pressed="true">Filme</button>
       <button type="button" data-tipo="serie" aria-pressed="false">Série</button>
@@ -89,14 +91,13 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
     </div>
   </div>
   <div class="bloco">
-    <div class="rotulo mono">TEMA (pode marcar mais de um — a obra precisa ter todos)</div>
-    <div class="opcoes mono" id="temas">
-      {% for g in generos %}<button type="button" data-tema="{{ g }}" aria-pressed="false">{{ g }}</button>{% endfor %}
-    </div>
+    <div class="rotulo mono">TEMA</div>
+    <div class="opcoes mono" id="temas"></div>
+    <div class="rotulo mono" style="margin-top:16px">TEMAS DE ANIME</div>
+    <div class="opcoes mono" id="temas-anime"></div>
   </div>
-
   <div class="bloco">
-    <div class="rotulo mono">ÉPOCA DE LANÇAMENTO (pode marcar mais de uma; nenhuma = qualquer época)</div>
+    <div class="rotulo mono">ÉPOCA</div>
     <div class="opcoes mono" id="epocas">
       <button type="button" data-epoca="ate1989" aria-pressed="false">Anos 80 ou antes</button>
       <button type="button" data-epoca="1990" aria-pressed="false">Anos 90</button>
@@ -112,36 +113,77 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
     <p class="msg mono" id="msg" role="status"></p>
   </div>
 
+  <div class="ordem opcoes mono" id="ordem" hidden>
+    <span class="rotulo mono" style="margin:0 8px 0 0;align-self:center">ORDENAR</span>
+    <button type="button" data-ordem="sorteio" aria-pressed="true">Sorteio</button>
+    <button type="button" data-ordem="nota-desc" aria-pressed="false">Maior nota</button>
+    <button type="button" data-ordem="nota-asc" aria-pressed="false">Menor nota</button>
+    <button type="button" data-ordem="ano-desc" aria-pressed="false">Mais recente</button>
+    <button type="button" data-ordem="ano-asc" aria-pressed="false">Mais antigo</button>
+  </div>
+
   <div class="grade" id="grade"></div>
 </div>
-<footer class="mono">Dados e capas: TMDB (este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB). Notas: OMDb.</footer>
+<footer class="mono">Dados e capas: TMDB (este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB) e AniList. Notas: OMDb e MyAnimeList (via Jikan).</footer>
 
 <script>
-const ASSISTIDOS = {{ assistidos_json | safe }};  // "movie:123" -> nota que eu dei
-// tema -> IDs de gênero no TMDB (filmes e séries usam IDs diferentes; null = não existe)
-const GENEROS = {
-  "Ação": {movie: 28, tv: 10759}, "Aventura": {movie: 12, tv: 10759}, "Comédia": {movie: 35, tv: 35},
-  "Crime": {movie: 80, tv: 80}, "Documentário": {movie: 99, tv: 99}, "Drama": {movie: 18, tv: 18},
-  "Família": {movie: 10751, tv: 10751}, "Fantasia": {movie: 14, tv: 10765}, "História": {movie: 36, tv: null},
-  "Terror": {movie: 27, tv: null}, "Música": {movie: 10402, tv: null}, "Mistério": {movie: 9648, tv: 9648},
-  "Romance": {movie: 10749, tv: null}, "Ficção científica": {movie: 878, tv: 10765},
-  "Suspense": {movie: 53, tv: null}, "Guerra": {movie: 10752, tv: 10768}, "Faroeste": {movie: 37, tv: 37},
-  "Política": {movie: null, tv: 10768}, "Infantil": {movie: null, tv: 10762},
+const ASSISTIDOS = {{ assistidos_json | safe }};  // "movie:123" ou "tv:456" -> nota que eu dei
+const TOTAL = 20;  // sugestões por clique
+
+// tema -> onde ele existe: IDs de gênero no TMDB (filme/série) e gênero (g) ou tag (t) no AniList
+const TEMAS = {
+  "Ação": {movie: 28, tv: 10759, al: {g: "Action"}}, "Aventura": {movie: 12, tv: 10759, al: {g: "Adventure"}},
+  "Comédia": {movie: 35, tv: 35, al: {g: "Comedy"}}, "Crime": {movie: 80, tv: 80, al: {t: "Crime"}},
+  "Documentário": {movie: 99, tv: 99}, "Drama": {movie: 18, tv: 18, al: {g: "Drama"}},
+  "Família": {movie: 10751, tv: 10751, al: {t: "Family Life"}}, "Fantasia": {movie: 14, tv: 10765, al: {g: "Fantasy"}},
+  "Faroeste": {movie: 37, tv: 37}, "Ficção científica": {movie: 878, tv: 10765, al: {g: "Sci-Fi"}},
+  "Guerra": {movie: 10752, tv: 10768, al: {t: "War"}}, "História": {movie: 36, al: {t: "Historical"}},
+  "Infantil": {tv: 10762, al: {t: "Kids"}}, "Mistério": {movie: 9648, tv: 9648, al: {g: "Mystery"}},
+  "Música": {movie: 10402, al: {g: "Music"}}, "Política": {tv: 10768, al: {t: "Politics"}},
+  "Romance": {movie: 10749, al: {g: "Romance"}}, "Suspense": {movie: 53, al: {g: "Thriller"}},
+  "Terror": {movie: 27, al: {g: "Horror"}},
+};
+// temas que só existem no AniList (marcá-los deixa só animes na busca)
+const TEMAS_ANIME = {
+  "Isekai": {t: "Isekai"}, "Escolar": {t: "School"}, "Shonen": {t: "Shounen"}, "Seinen": {t: "Seinen"},
+  "Cotidiano": {g: "Slice of Life"}, "Esportes": {g: "Sports"}, "Sobrenatural": {g: "Supernatural"},
+  "Psicológico": {g: "Psychological"}, "Mecha": {g: "Mecha"}, "Garota mágica": {g: "Mahou Shoujo"},
+  "Reencarnação": {t: "Reincarnation"}, "Viagem no tempo": {t: "Time Manipulation"},
+  "Artes marciais": {t: "Martial Arts"}, "Superpoderes": {t: "Super Power"}, "Vingança": {t: "Revenge"},
+  "Demônios": {t: "Demons"}, "Militar": {t: "Military"}, "Gore": {t: "Gore"},
 };
 const NOME_GENERO = {};
-for (const [nome, ids] of Object.entries(GENEROS)) for (const id of Object.values(ids)) if (id && !NOME_GENERO[id]) NOME_GENERO[id] = nome;
-const TOTAL = 20;  // sugestões por clique
-// época -> [de, até] (null = sem limite)
-const EPOCAS = {
+for (const [nome, m] of Object.entries(TEMAS)) for (const k of ["movie", "tv"]) if (m[k] && !NOME_GENERO[m[k]]) NOME_GENERO[m[k]] = nome;
+// gêneros do AniList em português (para mostrar nos cards)
+const AL_PT = { Ecchi: "Ecchi" };
+for (const [nome, m] of [...Object.entries(TEMAS).map(([n, x]) => [n, x.al]), ...Object.entries(TEMAS_ANIME)])
+  if (m && m.g) AL_PT[m.g] = nome;
+const EPOCAS = {  // época -> [de, até]
   ate1989: [null, "1989-12-31"], "1990": ["1990-01-01", "1999-12-31"], "2000": ["2000-01-01", "2009-12-31"],
   "2010": ["2010-01-01", "2019-12-31"], "2020": ["2020-01-01", null],
 };
 const ROTULO = { filme: "Filme", serie: "Série", anime: "Anime", animacao: "Animação" };
 const $ = (id) => document.getElementById(id);
+const espera = (ms) => new Promise(r => setTimeout(r, ms));
+function embaralhar(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+// ---- botões ----
+function criarBotoes(onde, nomes) {
+  for (const nome of nomes) {
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.tema = nome; b.setAttribute("aria-pressed", "false"); b.textContent = nome;
+    $(onde).append(b);
+  }
+}
+criarBotoes("temas", Object.keys(TEMAS).sort((a, z) => a.localeCompare(z, "pt")));
+criarBotoes("temas-anime", Object.keys(TEMAS_ANIME).sort((a, z) => a.localeCompare(z, "pt")));
+document.querySelectorAll("#tipos button, #temas button, #temas-anime button, #epocas button").forEach(b => b.onclick = () =>
+  b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"));
+const marcados = (sel, attr) => [...document.querySelectorAll(sel + ' button[aria-pressed="true"]')].map(b => b.dataset[attr]);
 
 // ---- chaves no navegador ----
-const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { sessionChaves[k] = v; } };
 const sessionChaves = {};
+const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { sessionChaves[k] = v; } };
 const ler = (k) => { try { return localStorage.getItem(k) || sessionChaves[k] || ""; } catch (e) { return sessionChaves[k] || ""; } };
 function mostrarChaves(mostrar) {
   $("chaves").hidden = !mostrar;
@@ -153,11 +195,6 @@ $("k-salvar").onclick = () => {
 };
 $("trocar").onclick = () => mostrarChaves($("chaves").hidden);
 if (!ler("tmdb")) mostrarChaves(true);
-
-// ---- botões de tipo e tema ----
-document.querySelectorAll("#tipos button, #temas button, #epocas button").forEach(b => b.onclick = () =>
-  b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") !== "true"));
-const marcados = (sel, attr) => [...document.querySelectorAll(sel + ' button[aria-pressed="true"]')].map(b => b.dataset[attr]);
 
 // ---- APIs ----
 async function tmdb(caminho, params = {}) {
@@ -175,123 +212,209 @@ async function omdb(imdbId) {
   const key = ler("omdb");
   if (!key || !imdbId) return {};
   try {
-    const r = await fetch(`https://www.omdbapi.com/?i=${imdbId}&apikey=${encodeURIComponent(key)}`);
-    const d = await r.json();
+    const d = await (await fetch(`https://www.omdbapi.com/?i=${imdbId}&apikey=${encodeURIComponent(key)}`)).json();
     if (d.Response === "False") return {};
     const rt = (d.Ratings || []).find(x => x.Source === "Rotten Tomatoes");
-    const meta = d.Metascore && d.Metascore !== "N/A" ? d.Metascore : null;
-    return { imdb: d.imdbRating && d.imdbRating !== "N/A" ? d.imdbRating : null,
-             rt: rt ? rt.Value : null, meta };
+    return { imdb: d.imdbRating !== "N/A" ? d.imdbRating : null, rt: rt ? rt.Value : null,
+             meta: d.Metascore && d.Metascore !== "N/A" ? d.Metascore : null };
   } catch (e) { return {}; }
 }
+const ANILIST_QUERY = `query ($page: Int, $genres: [String], $tags: [String], $de: FuzzyDateInt, $ate: FuzzyDateInt) {
+  Page(page: $page, perPage: 50) {
+    pageInfo { lastPage }
+    media(type: ANIME, isAdult: false, format_in: [TV, MOVIE, ONA, OVA], sort: SCORE_DESC,
+          genre_in: $genres, tag_in: $tags, startDate_greater: $de, startDate_lesser: $ate, averageScore_greater: 60) {
+      id idMal siteUrl format averageScore genres
+      title { romaji english }
+      coverImage { large }
+      startDate { year }
+      description(asHtml: false)
+    }
+  }
+}`;
+async function anilist(vars) {
+  const r = await fetch("https://graphql.anilist.co", {
+    method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ query: ANILIST_QUERY, variables: vars }),
+  });
+  if (r.status === 429) throw new Error("O AniList pediu uma pausa (limite de buscas por minuto). Tente de novo em 1 minuto.");
+  if (!r.ok) throw new Error("AniList respondeu " + r.status);
+  return (await r.json()).data.Page;
+}
+// nota do MyAnimeList pelo Jikan (limite de 3 por segundo: vai uma de cada vez)
+async function notaMal(idMal) {
+  if (!idMal) return null;
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    try {
+      const r = await fetch(`https://api.jikan.moe/v4/anime/${idMal}`);
+      if (r.status === 429) { await espera(1200); continue; }
+      return (await r.json()).data?.score ?? null;
+    } catch (e) { return null; }
+  }
+  return null;
+}
 
-// cada tipo vira uma ou mais buscas no "discover" do TMDB
+// ---- monta as buscas ----
 function consultas(tipos, temas) {
-  const lista = [];
-  const ids = (media) => temas.map(t => GENEROS[t][media]);
+  const lista = [], pulados = [];
+  const ids = (media) => temas.map(t => TEMAS[t]?.[media]);
   const pode = (media) => ids(media).every(Boolean);
   for (const tipo of tipos) {
+    const antes = lista.length;
     if (tipo === "filme" && pode("movie")) lista.push({ tipo, media: "movie", generos: ids("movie"), sem: "16" });
     if (tipo === "serie" && pode("tv")) lista.push({ tipo, media: "tv", generos: ids("tv"), sem: "16" });
-    if (tipo === "anime" && pode("tv")) lista.push({ tipo, media: "tv", generos: [16, ...ids("tv")], lingua: "ja" });
     if (tipo === "animacao") {
       if (pode("movie")) lista.push({ tipo, media: "movie", generos: [16, ...ids("movie")], semJa: true });
       if (pode("tv")) lista.push({ tipo, media: "tv", generos: [16, ...ids("tv")], semJa: true });
     }
+    if (tipo === "anime") {
+      const al = temas.map(t => TEMAS[t]?.al || TEMAS_ANIME[t]);
+      if (al.every(Boolean)) lista.push({ tipo, fonte: "anilist",
+        genres: al.filter(x => x.g).map(x => x.g), tags: al.filter(x => x.t).map(x => x.t) });
+    }
+    if (lista.length === antes) pulados.push(ROTULO[tipo]);
   }
-  return lista;
+  return { lista, pulados };
 }
 
-async function buscar(c, epoca) {
-  const params = {
-    with_genres: [...new Set(c.generos)].join(","), sort_by: "vote_average.desc",
-    "vote_count.gte": c.media === "movie" ? 400 : 150, include_adult: "false",
-  };
+async function buscarTmdb(c, epoca) {
+  const params = { with_genres: [...new Set(c.generos)].join(","), sort_by: "vote_average.desc",
+    "vote_count.gte": c.media === "movie" ? 400 : 150, include_adult: "false" };
   if (c.sem) params.without_genres = c.sem;
-  if (c.lingua) params.with_original_language = c.lingua;
   if (epoca) {
-    const [de, ate] = EPOCAS[epoca];
-    const campo = c.media === "movie" ? "primary_release_date" : "first_air_date";
+    const [de, ate] = EPOCAS[epoca], campo = c.media === "movie" ? "primary_release_date" : "first_air_date";
     if (de) params[campo + ".gte"] = de;
     if (ate) params[campo + ".lte"] = ate;
     params["vote_count.gte"] = Math.round(params["vote_count.gte"] / 2);  // obras antigas têm menos votos
   }
   const primeira = await tmdb(`/discover/${c.media}`, params);
-  // páginas 1..10 em ordem sorteada, até juntar o suficiente (muda a cada clique)
   const paginas = embaralhar([...Array(Math.min(10, primeira.total_pages || 1)).keys()].map(i => i + 1));
   const achados = [];
   for (const pg of paginas) {
-    const dados = pg === 1 ? primeira : await tmdb(`/discover/${c.media}`, { ...params, page: pg });
-    achados.push(...(dados.results || [])
-      .filter(r => !(c.semJa && r.original_language === "ja"))
-      .map(r => ({ ...r, tipo: c.tipo, media: c.media })));
+    const d = pg === 1 ? primeira : await tmdb(`/discover/${c.media}`, { ...params, page: pg });
+    for (const r of d.results || []) {
+      if (c.semJa && r.original_language === "ja") continue;
+      const data = r.release_date || r.first_air_date || "";
+      achados.push({ chave: `${c.media}:${r.id}`, tipo: c.tipo, media: c.media, id: r.id,
+        titulo: r.title || r.name, ano: +data.slice(0, 4) || null, sinopse: r.overview,
+        capa: r.poster_path ? `https://image.tmdb.org/t/p/w342${r.poster_path}` : null,
+        link: `https://www.themoviedb.org/${c.media}/${r.id}`,
+        generos: (r.genre_ids || []).map(g => NOME_GENERO[g]).filter(Boolean),
+        tmdbNota: r.vote_average || null });
+    }
     if (achados.length >= TOTAL) break;
   }
   return achados;
 }
 
-function embaralhar(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+async function buscarAnilist(c, epoca) {
+  const vars = { page: 1 };
+  if (c.genres.length) vars.genres = c.genres;
+  if (c.tags.length) vars.tags = c.tags;
+  if (epoca) {  // FuzzyDateInt = AAAAMMDD
+    const [de, ate] = EPOCAS[epoca];
+    if (de) vars.de = +de.replace(/-/g, "") - 1;
+    if (ate) vars.ate = +ate.replace(/-/g, "") + 1;
+  }
+  const primeira = await anilist(vars);
+  const ultima = Math.min(4, primeira.pageInfo.lastPage || 1);  // poucas páginas: o AniList limita buscas por minuto
+  const pg = 1 + Math.floor(Math.random() * ultima);
+  const dados = pg === 1 ? primeira : await anilist({ ...vars, page: pg });
+  return dados.media.map(m => ({
+    chave: `anilist:${m.id}`, tipo: "anime", fonte: "anilist", idMal: m.idMal,
+    titulo: m.title.english || m.title.romaji, ano: m.startDate?.year || null,
+    sinopse: (m.description || "").replace(/<[^>]+>/g, ""), capa: m.coverImage?.large, link: m.siteUrl,
+    generos: (m.genres || []).map(g => AL_PT[g] || g), anilistNota: m.averageScore ? m.averageScore / 10 : null,
+  }));
+}
 
-function card(r, notas) {
-  const el = document.createElement("article");
-  el.className = "item";
+// ---- cards ----
+const virgula = (n) => String(n).replace(".", ",");
+function chipNota(nome, valor) {
+  const s = document.createElement("span"); s.className = "nota"; s.append(nome + " ");
+  const b = document.createElement("b"); b.textContent = valor ?? "—"; s.append(b);
+  return s;
+}
+function card(r) {
+  const el = document.createElement("article"); el.className = "item";
   const link = document.createElement("a");
-  link.className = "capa"; link.href = `https://www.themoviedb.org/${r.media}/${r.id}`;
-  link.target = "_blank"; link.rel = "noopener";
-  link.setAttribute("aria-label", "Ver " + (r.title || r.name) + " no TMDB");
-  if (r.poster_path) link.style.backgroundImage = `url(https://image.tmdb.org/t/p/w342${r.poster_path})`;
-  const visto = ASSISTIDOS[`${r.media}:${r.id}`];
+  link.className = "capa"; link.href = r.link; link.target = "_blank"; link.rel = "noopener";
+  link.setAttribute("aria-label", "Ver " + r.titulo);
+  if (r.capa) link.style.backgroundImage = `url(${r.capa})`;
+  const visto = ASSISTIDOS[r.chave];
   if (visto !== undefined) { const v = document.createElement("span"); v.className = "visto mono"; v.textContent = "VOCÊ DEU " + visto; link.append(v); }
   const selo = document.createElement("span"); selo.className = "selo mono"; selo.textContent = ROTULO[r.tipo].toUpperCase(); link.append(selo);
-
-  const data = r.release_date || r.first_air_date || "";
   const meta = document.createElement("div"); meta.className = "meta mono";
-  meta.textContent = [data.slice(0, 4), ...(r.genre_ids || []).map(g => NOME_GENERO[g]).filter(Boolean)]
-    .filter((x, i, a) => x && a.indexOf(x) === i).join(" · ");
-  const titulo = document.createElement("div"); titulo.className = "titulo"; titulo.textContent = r.title || r.name;
+  meta.textContent = [r.ano, ...r.generos].filter(Boolean).join(" · ");
+  const titulo = document.createElement("div"); titulo.className = "titulo"; titulo.textContent = r.titulo;
   const nt = document.createElement("div"); nt.className = "notas mono";
-  const imdb = document.createElement("span"); imdb.className = "nota"; imdb.innerHTML = "IMDb <b></b>";
-  imdb.querySelector("b").textContent = notas.imdb ? notas.imdb.replace(".", ",") : "—";
-  // Rotten quando a OMDb tiver; se não, Metacritic (a OMDb não traz Rotten para muitos títulos)
-  const critica = document.createElement("span"); critica.className = "nota";
-  critica.innerHTML = (notas.rt || !notas.meta ? "Rotten" : "Metacritic") + " <b></b>";
-  critica.querySelector("b").textContent = notas.rt || notas.meta || "—";
-  const tm = document.createElement("span"); tm.className = "nota"; tm.innerHTML = "TMDB <b></b>";
-  tm.querySelector("b").textContent = r.vote_average ? r.vote_average.toFixed(1).replace(".", ",") : "—";
-  nt.append(imdb, critica, tm);
-  const sin = document.createElement("p"); sin.className = "sinopse"; sin.textContent = r.overview || "";
+  if (r.fonte === "anilist") {
+    nt.append(chipNota("MAL", r.mal ? virgula(r.mal.toFixed(2)) : null),
+              chipNota("AniList", r.anilistNota ? virgula(r.anilistNota.toFixed(1)) : null));
+  } else {
+    const n = r.notas || {};
+    nt.append(chipNota("IMDb", n.imdb ? virgula(n.imdb) : null),
+              chipNota(n.rt || !n.meta ? "Rotten" : "Metacritic", n.rt || n.meta),
+              chipNota("TMDB", r.tmdbNota ? virgula(r.tmdbNota.toFixed(1)) : null));
+  }
+  const sin = document.createElement("p"); sin.className = "sinopse"; sin.textContent = r.sinopse || "";
   el.append(link, meta, titulo, nt, sin);
   return el;
 }
 
+// ---- ordenação (só reorganiza o que já está na tela) ----
+let atuais = [];
+const notaPrincipal = (r) => r.fonte === "anilist" ? (r.mal ?? r.anilistNota ?? -1)
+  : (parseFloat(r.notas?.imdb) || r.tmdbNota || -1);
+function desenhar() {
+  const modo = marcados("#ordem", "ordem")[0] || "sorteio";
+  const lista = [...atuais];
+  if (modo === "nota-desc") lista.sort((a, z) => notaPrincipal(z) - notaPrincipal(a));
+  if (modo === "nota-asc") lista.sort((a, z) => notaPrincipal(a) - notaPrincipal(z));
+  if (modo === "ano-desc") lista.sort((a, z) => (z.ano || 0) - (a.ano || 0));
+  if (modo === "ano-asc") lista.sort((a, z) => (a.ano || 9999) - (z.ano || 9999));
+  $("grade").replaceChildren(...lista.map(card));
+}
+document.querySelectorAll("#ordem button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#ordem button").forEach(x => x.setAttribute("aria-pressed", x === b));
+  desenhar();
+});
+
+// ---- botão principal ----
 $("recomendar").onclick = async () => {
   const msg = $("msg"); msg.className = "msg mono";
-  if (!ler("tmdb")) { mostrarChaves(true); msg.textContent = "Preencha as chaves primeiro."; return; }
-  const tipos = marcados("#tipos", "tipo"), temas = marcados("#temas", "tema");
+  const tipos = marcados("#tipos", "tipo");
+  const temas = [...marcados("#temas", "tema"), ...marcados("#temas-anime", "tema")];
   const epocas = marcados("#epocas", "epoca");
   if (!tipos.length) { msg.textContent = "Escolha pelo menos um tipo."; return; }
-  const lista = consultas(tipos, temas);
-  if (!lista.length) { msg.textContent = "O TMDB não tem essa combinação de tema para os tipos marcados (ex.: séries não têm o gênero Terror). Tente outro tema."; return; }
+  const { lista, pulados } = consultas(tipos, temas);
+  if (lista.some(c => !c.fonte) && !ler("tmdb")) { mostrarChaves(true); msg.textContent = "Preencha a chave do TMDB primeiro."; return; }
+  if (!lista.length) { msg.textContent = "Nenhum dos tipos marcados tem essa combinação de temas. Tente outros temas."; return; }
   $("recomendar").disabled = true; msg.textContent = "procurando...";
-  $("grade").innerHTML = "";
+  $("grade").replaceChildren(); $("ordem").hidden = true;
   try {
-    const tarefas = lista.flatMap(c => (epocas.length ? epocas : [null]).map(e => buscar(c, e)));
+    const tarefas = lista.flatMap(c => (epocas.length ? epocas : [null])
+      .map(e => c.fonte === "anilist" ? buscarAnilist(c, e) : buscarTmdb(c, e)));
     const vistos = new Set();
-    const resultados = embaralhar((await Promise.all(tarefas)).flat())
-      .filter(r => { const k = r.media + ":" + r.id; if (vistos.has(k)) return false; vistos.add(k); return true; })
-      .slice(0, TOTAL);
-    if (!resultados.length) { msg.textContent = "Nada encontrado com essa combinação. Tente menos temas."; return; }
-    msg.textContent = "buscando notas do IMDb e Rotten Tomatoes...";
-    const notas = await Promise.all(resultados.map(async r => {
-      const d = await tmdb(`/${r.media}/${r.id}/external_ids`).catch(() => ({}));
-      return omdb(d.imdb_id);
+    atuais = embaralhar((await Promise.all(tarefas)).flat())
+      .filter(r => !vistos.has(r.chave) && vistos.add(r.chave)).slice(0, TOTAL);
+    if (!atuais.length) { msg.textContent = "Nada encontrado com essa combinação. Tente menos temas."; return; }
+    msg.textContent = "buscando notas...";
+    // filmes/séries: IMDb e Rotten pela OMDb (em paralelo)
+    await Promise.all(atuais.filter(r => !r.fonte).map(async r => {
+      const ext = await tmdb(`/${r.media}/${r.id}/external_ids`).catch(() => ({}));
+      r.notas = await omdb(ext.imdb_id);
     }));
-    resultados.forEach((r, i) => $("grade").append(card(r, notas[i])));
-    const pulados = tipos.filter(t => !lista.some(c => c.tipo === t)).map(t => ROTULO[t]);
-    msg.textContent = (resultados.length < TOTAL ? `Só ${resultados.length} encontradas com essa combinação.` : `${TOTAL} sugestões.`)
+    // animes: nota MAL, uma de cada vez por causa do limite do Jikan
+    for (const r of atuais.filter(r => r.fonte === "anilist")) {
+      r.mal = await notaMal(r.idMal);
+      await espera(350);
+    }
+    document.querySelectorAll("#ordem button").forEach(x => x.setAttribute("aria-pressed", x.dataset.ordem === "sorteio"));
+    desenhar(); $("ordem").hidden = false;
+    msg.textContent = (atuais.length < TOTAL ? `Só ${atuais.length} encontradas com essa combinação.` : `${TOTAL} sugestões.`)
       + ` Clique de novo em "Recomendação" para sortear outras.`
-      + (pulados.length ? ` (${pulados.join(", ")}: o TMDB não tem esse tema para esse tipo)` : "")
-      + (ler("omdb") ? "" : " (sem chave da OMDb, as notas do IMDb/Rotten ficam vazias)");
+      + (pulados.length ? ` (${pulados.join(", ")} ficou de fora: não tem esse tema)` : "");
   } catch (e) {
     msg.className = "msg mono erro"; msg.textContent = e.message;
   } finally {

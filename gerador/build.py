@@ -107,11 +107,10 @@ def main() -> None:
     gerar(SAIDA / "geral", "geral", todos, "../", geral=True)
     # página "O que assistir?": as chaves ficam no navegador; aqui vão só os gêneros e o que já vi
     vistos = {f"{i['tmdb_tipo']}:{i['tmdb_id']}": i["nota_txt"] for i in todos if i.get("tmdb_id")}
-    generos = sorted({n for nomes in GENEROS.values() for n in nomes} - {"Novela", "Reality"})
     (SAIDA / "recomendar").mkdir()
     (SAIDA / "recomendar" / "index.html").write_text(
         env.get_template("recomendar.html").render(
-            anos=anos, raiz="../", generos=generos,
+            anos=anos, raiz="../",
             assistidos_json=json.dumps(vistos, ensure_ascii=False)),
         encoding="utf-8")
     (SAIDA / ".nojekyll").touch()
