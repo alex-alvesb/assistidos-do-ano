@@ -7,7 +7,7 @@ CSV (separado por ;): busca;ano;nota;idioma;como_voce_chama
   idioma (en, ko, pt...) é opcional e ajuda a desempatar títulos iguais.
 
 Uso (pelo container, que tem o TMDB_TOKEN):
-  docker compose run --rm cadastro python /repo/scripts/adicionar_filmes.py /repo/novos_2025.csv 2025
+  docker compose run --rm cadastro python /repo/scripts/adicionar_filmes.py /repo/lista.csv 2025
 """
 import csv
 import os

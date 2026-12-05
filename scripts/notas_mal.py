@@ -3,8 +3,8 @@
 O navegador não consegue consultar o MyAnimeList direto, então o GitHub Actions
 baixa a lista uma vez por semana e o site publica um mal.json com {id_do_mal: nota}.
 
-Fonte principal: API oficial do MyAnimeList (precisa do segredo MAL_CLIENT_ID).
-Sem o segredo, tenta o Jikan (que anda instável).
+Fonte: API oficial do MyAnimeList. Precisa do segredo MAL_CLIENT_ID
+(Settings → Secrets and variables → Actions no repositório).
 
 Uso: python scripts/notas_mal.py
 """
@@ -58,27 +58,13 @@ def pelo_mal(client_id):
     return notas
 
 
-def pelo_jikan():
-    """Jikan: top anime, 25 por página, 60 consultas por minuto."""
-    notas = {}
-    for n in range(1, 501):
-        dados = pedir("https://api.jikan.moe/v4/top/anime", {"page": n})
-        if not dados:
-            print(f"Jikan: página {n} falhou; parando aqui")
-            break
-        for a in dados.get("data", []):
-            if a.get("score"):
-                notas[str(a["mal_id"])] = a["score"]
-        if not dados.get("pagination", {}).get("has_next_page"):
-            break
-        time.sleep(1.1)
-    return notas
-
-
 def main():
     client_id = os.environ.get("MAL_CLIENT_ID", "").strip()
+    if not client_id:
+        print("falta o segredo MAL_CLIENT_ID; o site fica sem notas do MAL")
+        sys.exit(1)
     try:
-        notas = pelo_mal(client_id) if client_id else pelo_jikan()
+        notas = pelo_mal(client_id)
     except requests.HTTPError as e:
         print(f"erro: {e} (o MAL_CLIENT_ID está certo?)")
         notas = {}
@@ -87,7 +73,7 @@ def main():
         sys.exit(1)
     ARQUIVO.parent.mkdir(exist_ok=True)
     ARQUIVO.write_text(json.dumps(notas, separators=(",", ":")), encoding="utf-8")
-    print(f"{len(notas)} notas salvas ({'API do MAL' if client_id else 'Jikan'})")
+    print(f"{len(notas)} notas salvas")
 
 
 if __name__ == "__main__":

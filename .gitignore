@@ -12,3 +12,6 @@ temas_sem_traducao.txt
 
 # notas do MyAnimeList (o GitHub Actions baixa toda semana)
 cache_mal/
+
+# lista de títulos para o scripts/adicionar_filmes.py
+lista.csv

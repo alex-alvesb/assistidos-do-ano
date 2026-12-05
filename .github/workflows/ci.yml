@@ -6,7 +6,10 @@ on:
     branches: [main]
     paths:
       - "app/**"
+      - "gerador/**"
+      - "scripts/**"
       - "requirements.txt"
+      - "ruff.toml"
       - ".github/workflows/ci.yml"
 
 permissions:

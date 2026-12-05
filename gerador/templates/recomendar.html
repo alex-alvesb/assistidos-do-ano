@@ -127,7 +127,7 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
 
   <div class="grade" id="grade"></div>
 </div>
-<footer class="mono">Dados e capas: TMDB (este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB) e AniList. Notas: MDBList, OMDb, AniList e MyAnimeList (via Jikan).</footer>
+<footer class="mono">Dados e capas: TMDB (este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB) e AniList. Notas: MDBList, OMDb, AniList e MyAnimeList.</footer>
 
 <script>
 const ASSISTIDOS = {{ assistidos_json | safe }};  // "movie:123" ou "tv:456" -> nota que eu dei
@@ -167,7 +167,6 @@ const EPOCAS = {  // época -> [de, até]
 };
 const ROTULO = { filme: "Filme", serie: "Série", anime: "Anime", animacao: "Animação" };
 const $ = (id) => document.getElementById(id);
-const espera = (ms) => new Promise(r => setTimeout(r, ms));
 function embaralhar(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 // ---- botões ----
@@ -327,20 +326,6 @@ async function notasMalDoSite() {
     tabelaMal = await r.json();
   } catch (e) { diagMal = "MAL: não consegui carregar a tabela de notas do site"; return {}; }
   return tabelaMal;
-}
-
-// nota do MyAnimeList pelo Jikan, com tempo limite (o Jikan às vezes fica lento)
-async function notaMal(idMal) {
-  if (!idMal) return null;
-  for (let tentativa = 0; tentativa < 2; tentativa++) {
-    try {
-      const r = await buscarComLimite(`https://api.jikan.moe/v4/anime/${idMal}`, {}, 4000);
-      if (r.status === 429) { await espera(1500); continue; }
-      if (!r.ok) return null;
-      return (await r.json()).data?.score ?? null;
-    } catch (e) { return null; }
-  }
-  return null;
 }
 
 // ---- monta as buscas ----
@@ -537,20 +522,13 @@ $("recomendar").onclick = async () => {
       }));
       desenhar();
     });
-    // animes: nota MAL pela tabela do site; quem faltar tenta o Jikan
+    // animes: nota MAL pela tabela do site (mal.json, atualizada toda semana)
     const tarefaMal = (async () => {
       const animes = atuais.filter(r => r.fonte === "anilist");
       if (!animes.length) return;
       const tabela = await notasMalDoSite();
-      for (const r of animes) if (tabela[r.idMal] != null) r.mal = tabela[r.idMal];
+      for (const r of animes) r.mal = tabela[r.idMal] ?? null;
       desenhar();
-      let falhas = 0;
-      for (const r of animes.filter(r => r.mal === undefined)) {
-        r.mal = falhas >= 2 ? null : await notaMal(r.idMal);
-        falhas = r.mal == null && r.idMal ? falhas + 1 : 0;
-        desenhar();
-        if (falhas < 2) await espera(400);
-      }
     })();
     await Promise.all([...tarefasNotas, tarefaMal]);
     msg.textContent = (atuais.length < TOTAL ? `Só ${atuais.length} encontradas com essa combinação.` : `${TOTAL} sugestões.`)
