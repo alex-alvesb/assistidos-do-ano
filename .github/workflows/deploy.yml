@@ -50,12 +50,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: cache_mal
-          key: mal-${{ steps.semana.outputs.s }}
-          restore-keys: mal-
+          key: mal-v2-${{ steps.semana.outputs.s }}
 
-      - name: Baixar notas do MyAnimeList (Jikan)
+      - name: Baixar notas do MyAnimeList
         if: steps.cache-mal.outputs.cache-hit != 'true'
-        run: python scripts/notas_mal.py --forcar
+        run: python scripts/notas_mal.py
+        env:
+          MAL_CLIENT_ID: ${{ secrets.MAL_CLIENT_ID }}
         continue-on-error: true
         timeout-minutes: 20
 
