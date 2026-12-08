@@ -5,9 +5,11 @@ on:
     branches: [main]
     paths:
       - "assistidos/**"
+      - "lista/**"
       - "gerador/**"
       - "app/temas.py"
       - "schema.json"
+      - "schema_lista.json"
       - "scripts/**"
       - ".github/workflows/deploy.yml"
   workflow_dispatch: {}
@@ -59,6 +61,20 @@ jobs:
           MAL_CLIENT_ID: ${{ secrets.MAL_CLIENT_ID }}
         continue-on-error: true
         timeout-minutes: 20
+
+      - name: Cache das notas da lista "Quero ver"
+        uses: actions/cache@v4
+        with:
+          path: notas_cache
+          key: notas-lista-${{ github.run_id }}
+          restore-keys: notas-lista-
+
+      - name: Buscar notas da lista (MDBList)
+        run: python scripts/notas_lista.py
+        env:
+          MDBLIST_KEY: ${{ secrets.MDBLIST_KEY }}
+        continue-on-error: true
+        timeout-minutes: 10
 
       - name: Gerar site
         run: python gerador/build.py

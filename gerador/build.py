@@ -1,10 +1,11 @@
 """Gera o site estático em _site/ a partir de assistidos/**/*.yaml.
 
 Uso: python gerador/build.py
-Cria uma página por ano (_site/2026/, _site/2025/...) e a página inicial
-com o ano mais recente.
+Cria uma página por ano (_site/2026/, _site/2025/...), a página inicial
+com o ano mais recente, a Geral, a "O que assistir?" e a lista "Quero ver".
 """
 import json
+import os
 import shutil
 import unicodedata
 from collections import defaultdict
@@ -57,6 +58,69 @@ def carregar() -> dict[str, list[dict]]:
     return dict(sorted(por_ano.items(), reverse=True))
 
 
+def ler_json(caminho: Path) -> dict:
+    return json.loads(caminho.read_text(encoding="utf-8")) if caminho.exists() else {}
+
+
+def virgula(valor) -> str:
+    return str(valor).replace(".", ",")
+
+
+def carregar_lista() -> list[dict]:
+    """Obras da lista "Quero ver", com as notas de fora (MDBList e MyAnimeList)."""
+    notas = ler_json(RAIZ / "notas_cache" / "lista.json")
+    mal = ler_json(RAIZ / "cache_mal" / "mal.json")
+    itens = []
+    for arq in sorted((RAIZ / "lista").glob("*.yaml")):
+        item = yaml.safe_load(arq.read_text(encoding="utf-8")) or {}
+        item["arquivo"] = f"lista/{arq.name}"
+        item["adicionado_em"] = str(item["adicionado_em"])
+        item["rotulo"] = ROTULOS[item["tipo"]]
+        campos = ("titulo", "titulo_original", "sinopse")
+        item["busca"] = normalizar(" ".join(str(item.get(k) or "") for k in campos))
+        n = notas.get(f"{item.get('tmdb_tipo')}:{item.get('tmdb_id')}", {})
+        nota_mal = mal.get(str(item.get("mal_id"))) if item.get("mal_id") else None
+        chips = []
+        if item["tipo"] == "anime":
+            chips.append(("MAL", virgula(f"{nota_mal:.2f}") if nota_mal else None))
+            if n.get("imdb"):
+                chips.append(("IMDb", virgula(n["imdb"])))
+        else:
+            chips.append(("IMDb", virgula(n["imdb"]) if n.get("imdb") else None))
+            if n.get("rt") is not None or n.get("publico") is not None or n.get("meta") is None:
+                rt = f"{n['rt']}%" if n.get("rt") is not None else "-"
+                pub = f"{n['publico']}%" if n.get("publico") is not None else "-"
+                chips.append(("Rotten", f"{rt} / {pub}"))
+            else:
+                chips.append(("Metacritic", str(n["meta"])))
+        item["chips"] = chips
+        # nota usada para ordenar: MAL nos animes, IMDb no resto
+        principal = nota_mal if item["tipo"] == "anime" and nota_mal else n.get("imdb")
+        item["nota_ordem"] = float(principal) if principal else -1
+        if item.get("tmdb_id"):
+            item["link"] = f"https://www.themoviedb.org/{item['tmdb_tipo']}/{item['tmdb_id']}"
+        elif item.get("anilist_id"):
+            item["link"] = f"https://anilist.co/anime/{item['anilist_id']}"
+        else:
+            item["link"] = None
+        itens.append(item)
+    itens.sort(key=lambda i: i["adicionado_em"], reverse=True)
+    return itens
+
+
+def chaves_lista(itens: list[dict]) -> dict:
+    """Chaves para a página de recomendação saber o que já está na lista."""
+    saida = {}
+    for i in itens:
+        if i.get("tmdb_id"):
+            saida[f"{i['tmdb_tipo']}:{i['tmdb_id']}"] = i["arquivo"]
+        if i.get("anilist_id"):
+            saida[f"anilist:{i['anilist_id']}"] = i["arquivo"]
+        if i.get("mal_id"):
+            saida[f"mal:{i['mal_id']}"] = i["arquivo"]
+    return saida
+
+
 def lista_temas(itens: list[dict]) -> dict[str, list[dict]]:
     """Temas da página com a quantidade de obras, separados em gêneros e temas."""
     cont = defaultdict(int)
@@ -107,11 +171,26 @@ def main() -> None:
     gerar(SAIDA / "geral", "geral", todos, "../", geral=True)
     # página "O que assistir?": as chaves ficam no navegador; aqui vão só os gêneros e o que já vi
     vistos = {f"{i['tmdb_tipo']}:{i['tmdb_id']}": i["nota_txt"] for i in todos if i.get("tmdb_id")}
+    quero_ver = carregar_lista()
+    repo = os.environ.get("GITHUB_REPOSITORY", "alex-alvesb/assistidos-do-ano")
     (SAIDA / "recomendar").mkdir()
     (SAIDA / "recomendar" / "index.html").write_text(
         env.get_template("recomendar.html").render(
-            anos=anos, raiz="../",
-            assistidos_json=json.dumps(vistos, ensure_ascii=False)),
+            anos=anos, raiz="../", repo=repo,
+            assistidos_json=json.dumps(vistos, ensure_ascii=False),
+            lista_json=json.dumps(chaves_lista(quero_ver), ensure_ascii=False)),
+        encoding="utf-8")
+    # página "Quero ver": a lista do que quero assistir
+    (SAIDA / "lista").mkdir()
+    cont = defaultdict(int)
+    for i in quero_ver:
+        cont[i["tipo"]] += 1
+    (SAIDA / "lista" / "index.html").write_text(
+        env.get_template("lista.html").render(
+            anos=anos, raiz="../", repo=repo, itens=quero_ver, temas=lista_temas(quero_ver),
+            atualizado=atualizado,
+            stats={"total": len(quero_ver), "filme": cont["filme"], "serie": cont["serie"],
+                   "anime": cont["anime"] + cont["animacao"]}),
         encoding="utf-8")
     # notas do MyAnimeList baixadas pelo scripts/notas_mal.py (no GitHub Actions, toda semana)
     mal = RAIZ / "cache_mal" / "mal.json"

@@ -1,4 +1,4 @@
-"""Valida todos os arquivos assistidos/**/*.yaml contra o schema.json.
+"""Valida assistidos/**/*.yaml (schema.json) e lista/*.yaml (schema_lista.json).
 
 Uso: python scripts/validar.py
 Sai com código 1 se algum arquivo estiver errado (faz o pipeline falhar).
@@ -13,10 +13,10 @@ from jsonschema import Draft202012Validator
 RAIZ = Path(__file__).resolve().parent.parent
 
 
-def main() -> int:
-    schema = json.loads((RAIZ / "schema.json").read_text(encoding="utf-8"))
+def validar(pasta: str, schema_arq: str) -> tuple[int, int]:
+    schema = json.loads((RAIZ / schema_arq).read_text(encoding="utf-8"))
     validador = Draft202012Validator(schema)
-    arquivos = sorted((RAIZ / "assistidos").rglob("*.yaml"))
+    arquivos = sorted((RAIZ / pasta).rglob("*.yaml"))
     erros = 0
 
     for arq in arquivos:
@@ -31,8 +31,15 @@ def main() -> int:
             campo = ".".join(str(p) for p in erro.path) or "(raiz)"
             print(f"ERRO {nome}: campo '{campo}': {erro.message}")
             erros += 1
+    return len(arquivos), erros
 
-    print(f"{len(arquivos)} arquivo(s) verificado(s), {erros} erro(s).")
+
+def main() -> int:
+    total = erros = 0
+    for pasta, schema in (("assistidos", "schema.json"), ("lista", "schema_lista.json")):
+        n, e = validar(pasta, schema)
+        total, erros = total + n, erros + e
+    print(f"{total} arquivo(s) verificado(s), {erros} erro(s).")
     return 1 if erros else 0
 
 

@@ -2,6 +2,7 @@
 
 Roda em http://localhost:8080. Busca títulos no TMDB, salva cada review como
 YAML em assistidos/<ano>/<titulo>.yaml e (opcionalmente) faz commit + push.
+Também cuida da lista "Quero ver" (lista/<titulo>-<id>.yaml).
 """
 import os
 import re
@@ -88,6 +89,7 @@ def buscar_tmdb(termo: str) -> list[dict]:
             "ano": int(data[:4]) if data[:4].isdigit() else None,
             "capa": f"{TMDB_IMG}{poster}" if poster else None,
             "tipo": sugerir_tipo(item),
+            "sinopse": (item.get("overview") or "").strip() or None,
         })
     return resultados[:8]
 
@@ -159,11 +161,27 @@ def git(*args: str) -> str:
     return proc.stdout
 
 
-def publicar(arquivo: Path, review: dict) -> str:
+def publicar(arquivo: Path, review: dict, saiu_da_lista: list[Path]) -> str:
     git("add", str(arquivo.relative_to(REPO_DIR)))
+    for item in saiu_da_lista:
+        git("rm", "-q", "--cached", "--ignore-unmatch", str(item.relative_to(REPO_DIR)))
     nota_txt = f"{review['nota']:g}".replace(".", ",")
-    git("commit", "-m", f"assistido: {review['titulo']} ({nota_txt}/10)")
+    msg = f"assistido: {review['titulo']} ({nota_txt}/10)"
+    if saiu_da_lista:
+        msg += " — sai da lista"
+    git("commit", "-m", msg)
     return enviar()
+
+
+def sincronizar() -> None:
+    """Traz o que foi adicionado pelo site (botão "+ lista") antes de mexer nos arquivos."""
+    if not (PUBLICAR and GITHUB_REPO and GITHUB_TOKEN):
+        return
+    try:
+        remoto = f"https://x-access-token:{GITHUB_TOKEN}@github.com/{GITHUB_REPO}.git"
+        git("pull", "--rebase", "--autostash", remoto, "main")
+    except (RuntimeError, subprocess.TimeoutExpired):
+        pass  # sem internet: segue com o que tem no computador
 
 
 def enviar() -> str:
@@ -202,6 +220,95 @@ def listar_registros(ano: str) -> list[dict]:
             "ordem": dados.get("ordem") or 0,
         })
     itens.sort(key=lambda i: (i["assistido_em"], i["ordem"]), reverse=True)
+    return itens
+
+
+# ---------- Lista "Quero ver" ----------
+
+LISTA_DIR = REPO_DIR / "lista"
+ANILIST = "https://graphql.anilist.co"
+
+
+def ler_lista() -> list[tuple[Path, dict]]:
+    if not LISTA_DIR.exists():
+        return []
+    itens = []
+    for arq in sorted(LISTA_DIR.glob("*.yaml")):
+        itens.append((arq, yaml.safe_load(arq.read_text(encoding="utf-8")) or {}))
+    return itens
+
+
+def na_lista(dados: dict) -> list[Path]:
+    """Arquivos da lista que são a mesma obra (mesmo ID no TMDB ou mesmo título)."""
+    titulos = {slug(dados.get(k) or "") for k in ("titulo", "titulo_original")} - {"sem-titulo"}
+    achados = []
+    for arq, item in ler_lista():
+        mesmo_id = dados.get("tmdb_id") and item.get("tmdb_id") == dados.get("tmdb_id") \
+            and item.get("tmdb_tipo") == dados.get("tmdb_tipo")
+        mesmo_mal = dados.get("mal_id") and item.get("mal_id") == dados.get("mal_id")
+        mesmo_titulo = titulos & {slug(item.get(k) or "") for k in ("titulo", "titulo_original")}
+        if mesmo_id or mesmo_mal or mesmo_titulo:
+            achados.append(arq)
+    return achados
+
+
+def ids_anime(titulo: str, ano: int | None) -> dict:
+    """Procura o anime no AniList para ter o ID do MyAnimeList (nota MAL na lista)."""
+    consulta = """query ($s: String) { Page(perPage: 5) {
+      media(search: $s, type: ANIME) { id idMal startDate { year } } } }"""
+    try:
+        r = requests.post(ANILIST, json={"query": consulta, "variables": {"s": titulo}}, timeout=10)
+        r.raise_for_status()
+        achados = r.json()["data"]["Page"]["media"]
+    except (requests.RequestException, KeyError, TypeError, ValueError):
+        return {}
+    if not achados:
+        return {}
+    escolhido = next((m for m in achados if ano and (m.get("startDate") or {}).get("year") == ano), achados[0])
+    return {"anilist_id": escolhido["id"], "mal_id": escolhido.get("idMal")}
+
+
+def montar_item_lista(d: dict) -> dict:
+    tipo = d.get("tipo")
+    if tipo not in TIPOS:
+        raise ValueError("Tipo inválido.")
+    titulo = (d.get("titulo") or "").strip()
+    if not titulo:
+        raise ValueError("Escolha um título.")
+    capa = d.get("capa")
+    if capa and not capa.startswith("https://image.tmdb.org/"):
+        capa = None
+    tmdb_tipo = d.get("tmdb_tipo") if d.get("tmdb_tipo") in ("movie", "tv") else None
+    formato = None
+    if tipo in ("anime", "animacao") and tmdb_tipo:
+        formato = "Filme" if tmdb_tipo == "movie" else "Série"
+    return {
+        "titulo": titulo,
+        "titulo_original": d.get("titulo_original"),
+        "tipo": tipo,
+        "formato": formato,
+        "ano": int(d["ano"]) if d.get("ano") else None,
+        "sinopse": ((d.get("sinopse") or "").strip()[:1200]) or None,
+        "capa": capa,
+        "tmdb_id": int(d["tmdb_id"]) if d.get("tmdb_id") else None,
+        "tmdb_tipo": tmdb_tipo,
+        "anilist_id": None,
+        "mal_id": None,
+        "temas": None,
+        "adicionado_em": date.today().isoformat(),
+        "origem": "cadastro",
+    }
+
+
+def resumo_lista() -> list[dict]:
+    itens = []
+    for arq, d in ler_lista():
+        itens.append({
+            "arquivo": arq.name, "titulo": d.get("titulo"), "capa": d.get("capa"),
+            "tipo": ROTULOS.get(d.get("tipo"), d.get("tipo") or ""), "formato": d.get("formato"),
+            "ano": d.get("ano"), "adicionado_em": str(d.get("adicionado_em") or ""),
+        })
+    itens.sort(key=lambda i: i["adicionado_em"], reverse=True)
     return itens
 
 
@@ -264,6 +371,7 @@ def api_salvar():
         review = montar_review(request.get_json(force=True))
     except (ValueError, TypeError, KeyError) as e:
         return jsonify({"erro": str(e)}), 400
+    sincronizar()
 
     # temas (gêneros + palavras-chave). Se o TMDB falhar, salva sem temas mesmo.
     if review["tmdb_id"] and review["tmdb_tipo"]:
@@ -281,15 +389,76 @@ def api_salvar():
     arquivo.write_text(
         yaml.safe_dump(review, allow_unicode=True, sort_keys=False), encoding="utf-8"
     )
-    resposta = {"arquivo": str(arquivo.relative_to(REPO_DIR)), "publicado": False}
+    # assistiu algo que estava na lista "Quero ver": sai da lista
+    saiu = na_lista(review)
+    for item in saiu:
+        item.unlink()
+    resposta = {"arquivo": str(arquivo.relative_to(REPO_DIR)), "publicado": False,
+                "saiu_da_lista": [item.name for item in saiu]}
 
     if PUBLICAR:
         try:
-            resposta["commit"] = publicar(arquivo, review)
+            resposta["commit"] = publicar(arquivo, review, saiu)
             resposta["publicado"] = True
         except (RuntimeError, subprocess.TimeoutExpired) as e:
             resposta["aviso"] = f"Salvo, mas não publicado: {e}"
     return jsonify(resposta)
+
+
+@app.get("/lista")
+def lista():
+    sincronizar()
+    return render_template("lista.html", itens=resumo_lista(), publicar=PUBLICAR, token_ok=bool(TMDB_TOKEN))
+
+
+@app.post("/api/lista")
+def api_lista_adicionar():
+    try:
+        item = montar_item_lista(request.get_json(force=True))
+    except (ValueError, TypeError, KeyError) as e:
+        return jsonify({"erro": str(e)}), 400
+    sincronizar()
+    if na_lista(item):
+        return jsonify({"erro": f"{item['titulo']} já está na lista."}), 409
+    if item["tmdb_id"] and item["tmdb_tipo"]:
+        try:
+            item["temas"] = buscar_temas(tmdb_get, item["tmdb_id"], item["tmdb_tipo"])[0]
+        except requests.RequestException:
+            pass
+    if item["tipo"] == "anime":  # ID do MyAnimeList, para a nota MAL aparecer na lista
+        item.update(ids_anime(item["titulo_original"] or item["titulo"], item["ano"]))
+
+    LISTA_DIR.mkdir(exist_ok=True)
+    arquivo = caminho_livre(LISTA_DIR, f"{slug(item['titulo'])}-{item['tmdb_id'] or 'x'}")
+    arquivo.write_text(yaml.safe_dump(item, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    resposta = {"arquivo": arquivo.name, "publicado": False}
+    if PUBLICAR:
+        try:
+            git("add", str(arquivo.relative_to(REPO_DIR)))
+            git("commit", "-m", f"lista: + {item['titulo']}")
+            resposta["commit"] = enviar()
+            resposta["publicado"] = True
+        except (RuntimeError, subprocess.TimeoutExpired) as e:
+            resposta["aviso"] = f"Salvo, mas não publicado: {e}"
+    return jsonify(resposta)
+
+
+@app.delete("/api/lista/<nome>")
+def api_lista_apagar(nome):
+    sincronizar()
+    arquivo = (LISTA_DIR / nome).resolve()
+    if arquivo.parent != LISTA_DIR.resolve() or arquivo.suffix != ".yaml" or not arquivo.is_file():
+        return jsonify({"erro": "Item não encontrado (talvez já tenha saído da lista)."}), 404
+    titulo = (yaml.safe_load(arquivo.read_text(encoding="utf-8")) or {}).get("titulo", arquivo.stem)
+    if not PUBLICAR:
+        arquivo.unlink()
+        return jsonify({"apagado": True, "publicado": False})
+    try:
+        git("rm", "-q", str(arquivo.relative_to(REPO_DIR)))
+        git("commit", "-m", f"lista: - {titulo}")
+        return jsonify({"apagado": True, "publicado": True, "commit": enviar()})
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        return jsonify({"apagado": True, "publicado": False, "aviso": f"Removido, mas não publicado: {e}"})
 
 
 if __name__ == "__main__":

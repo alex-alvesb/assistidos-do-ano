@@ -52,6 +52,11 @@ h1 span{color:var(--lima);display:block;margin-top:.08em}
 .chaves label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--cinza);margin-bottom:12px}
 .chaves input{background:var(--preto);border:1px solid var(--borda);color:var(--texto);padding:12px;font:inherit;font-size:14px}
 .chaves input:focus{outline:none;border-color:var(--lima)}
+.mais{align-self:flex-start;min-height:36px;padding:0 12px;background:transparent;color:var(--texto);border:1px solid var(--borda);font:inherit;font-size:12px;cursor:pointer}
+.mais:hover{border-color:var(--lima);color:var(--lima)}
+.mais.na-lista{background:var(--lima);color:var(--preto);border-color:var(--lima);font-weight:600;cursor:default}
+.mais:disabled{opacity:.6;cursor:wait}
+.mais.na-lista:disabled{opacity:1;cursor:default}
 footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;padding:24px 32px}
 </style>
 </head>
@@ -62,6 +67,7 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
     <a class="marca" href="{{ raiz }}">Assistidos <span>do ano</span></a>
     <nav class="mono">
       <a href="{{ raiz }}recomendar/" class="atual">O que assistir?</a>
+      <a href="{{ raiz }}lista/">Quero ver</a>
       <a href="{{ raiz }}geral/">Geral</a>
       {% for a in anos %}<a href="{{ raiz }}{{ a }}/">{{ a }}</a>{% endfor %}
     </nav>
@@ -78,6 +84,8 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
       <input id="k-mdb" type="password" autocomplete="off"></label>
     <label>Chave da OMDb (opcional: usada só se o MDBList falhar)
       <input id="k-omdb" type="password" autocomplete="off"></label>
+    <label>Token do GitHub (opcional: para o botão "+ lista" gravar na lista "Quero ver")
+      <input id="k-gh" type="password" autocomplete="off"></label>
     <div class="acoes" style="padding:4px 0 0">
       <button type="button" class="btn-sec mono" id="k-salvar">salvar chaves</button>
     </div>
@@ -131,6 +139,8 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
 
 <script>
 const ASSISTIDOS = {{ assistidos_json | safe }};  // "movie:123" ou "tv:456" -> nota que eu dei
+const NA_LISTA = {{ lista_json | safe }};  // "movie:123", "anilist:5", "mal:9" -> arquivo na lista "Quero ver"
+const REPO = "{{ repo }}";
 const TOTAL = 30;  // sugestões por clique
 
 // tema -> onde ele existe: IDs de gênero no TMDB (filme/série) e gênero (g) ou tag (t) no AniList
@@ -189,10 +199,11 @@ const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { sess
 const ler = (k) => { try { return localStorage.getItem(k) || sessionChaves[k] || ""; } catch (e) { return sessionChaves[k] || ""; } };
 function mostrarChaves(mostrar) {
   $("chaves").hidden = !mostrar;
-  if (mostrar) { $("k-tmdb").value = ler("tmdb"); $("k-mdb").value = ler("mdb"); $("k-omdb").value = ler("omdb"); }
+  if (mostrar) { $("k-tmdb").value = ler("tmdb"); $("k-mdb").value = ler("mdb"); $("k-omdb").value = ler("omdb"); $("k-gh").value = ler("gh"); }
 }
 $("k-salvar").onclick = () => {
   guardar("tmdb", $("k-tmdb").value.trim()); guardar("mdb", $("k-mdb").value.trim()); guardar("omdb", $("k-omdb").value.trim());
+  guardar("gh", $("k-gh").value.trim());
   mostrarChaves(false); $("msg").textContent = "Chaves salvas neste navegador.";
 };
 $("trocar").onclick = () => mostrarChaves($("chaves").hidden);
@@ -371,7 +382,7 @@ async function buscarTmdb(c, epoca) {
       const data = r.release_date || r.first_air_date || "";
       achados.push({ chave: `${c.media}:${r.id}`, tipo: c.tipo, media: c.media, id: r.id,
         formato: c.tipo === "animacao" ? (c.media === "movie" ? "Filme" : "Série") : null,
-        titulo: r.title || r.name, ano: +data.slice(0, 4) || null, sinopse: r.overview,
+        titulo: r.title || r.name, original: r.original_title || r.original_name, ano: +data.slice(0, 4) || null, sinopse: r.overview,
         capa: r.poster_path ? `https://image.tmdb.org/t/p/w342${r.poster_path}` : null,
         link: `https://www.themoviedb.org/${c.media}/${r.id}`,
         generos: (r.genre_ids || []).map(g => NOME_GENERO[g]).filter(Boolean),
@@ -396,7 +407,7 @@ async function buscarAnilist(c, epoca) {
   const pg = 1 + Math.floor(Math.random() * ultima);
   const dados = pg === 1 ? primeira : await anilist({ ...vars, page: pg });
   return dados.media.map(m => ({
-    chave: `anilist:${m.id}`, tipo: "anime", fonte: "anilist", idMal: m.idMal,
+    chave: `anilist:${m.id}`, tipo: "anime", fonte: "anilist", idAnilist: m.id, idMal: m.idMal, original: m.title.romaji,
     formato: m.format === "MOVIE" ? "Filme" : (m.format === "TV" ? "Série" : m.format),
     titulo: m.title.english || m.title.romaji, ano: m.startDate?.year || null,
     sinopse: (m.description || "").replace(/<[^>]+>/g, ""), capa: m.coverImage?.large, link: m.siteUrl,
@@ -442,8 +453,64 @@ function card(r) {
     }
   }
   const sin = document.createElement("p"); sin.className = "sinopse"; sin.textContent = r.sinopse || "";
-  el.append(link, meta, titulo, nt, sin);
+  el.append(link, meta, titulo, nt, botaoLista(r), sin);
   return el;
+}
+
+// ---- botão "+ lista": grava lista/<titulo>-<id>.yaml no GitHub (precisa do token) ----
+const naLista = (r) => NA_LISTA[r.chave] || (r.idMal && NA_LISTA["mal:" + r.idMal]);
+function botaoLista(r) {
+  const b = document.createElement("button"); b.type = "button"; b.className = "mais mono";
+  const marcar = () => { b.textContent = "✓ na lista"; b.classList.add("na-lista"); b.disabled = true; };
+  if (naLista(r)) marcar(); else b.textContent = "+ lista";
+  b.onclick = async () => {
+    if (!ler("gh")) { mostrarChaves(true); $("msg").textContent = "Preencha o token do GitHub para usar a lista."; $("k-gh").focus(); return; }
+    b.disabled = true; b.textContent = "salvando...";
+    try {
+      const arquivo = await gravarNaLista(r);
+      NA_LISTA[r.chave] = arquivo; if (r.idMal) NA_LISTA["mal:" + r.idMal] = arquivo;
+      marcar();
+      $("msg").textContent = `✓ "${r.titulo}" entrou na lista "Quero ver". O site atualiza em ~1 min.`;
+    } catch (e) {
+      b.disabled = false; b.textContent = "+ lista";
+      $("msg").className = "msg mono erro"; $("msg").textContent = "Não consegui adicionar: " + e.message;
+    }
+  };
+  return b;
+}
+const slug = (s) => (s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "sem-titulo";
+// YAML simples: textos entre aspas (formato JSON, que o YAML aceita)
+function yaml(obj) {
+  return Object.entries(obj).map(([k, v]) => {
+    if (v === null || v === undefined || v === "") return `${k}: null`;
+    if (Array.isArray(v)) return v.length ? `${k}:\n` + v.map(x => `- ${JSON.stringify(x)}`).join("\n") : `${k}: []`;
+    return `${k}: ${typeof v === "number" ? v : JSON.stringify(String(v))}`;
+  }).join("\n") + "\n";
+}
+const base64 = (texto) => { const bytes = new TextEncoder().encode(texto); let s = ""; bytes.forEach(b => s += String.fromCharCode(b)); return btoa(s); };
+async function gravarNaLista(r) {
+  const anilist = r.fonte === "anilist";
+  const item = {
+    titulo: r.titulo, titulo_original: r.original && r.original !== r.titulo ? r.original : null,
+    tipo: r.tipo, formato: r.formato || null, ano: r.ano || null,
+    sinopse: (r.sinopse || "").trim().slice(0, 1200) || null,
+    capa: r.capa ? r.capa.replace("/t/p/w342/", "/t/p/w500/") : null,
+    tmdb_id: anilist ? null : r.id, tmdb_tipo: anilist ? null : r.media,
+    anilist_id: anilist ? r.idAnilist : null, mal_id: anilist ? (r.idMal || null) : null,
+    temas: r.generos || [], adicionado_em: new Date().toLocaleDateString("sv-SE"), origem: "recomendacao",
+  };
+  const arquivo = `lista/${slug(r.titulo)}-${anilist ? "al" + r.idAnilist : r.id}.yaml`;
+  const resp = await fetch(`https://api.github.com/repos/${REPO}/contents/${arquivo}`, {
+    method: "PUT",
+    headers: { Authorization: "Bearer " + ler("gh"), Accept: "application/vnd.github+json" },
+    body: JSON.stringify({ message: `lista: + ${r.titulo}`, content: base64(yaml(item)), branch: "main" }),
+  });
+  if (resp.status === 422) return arquivo;  // o arquivo já existe: já estava na lista
+  if (resp.status === 401) throw new Error("token do GitHub recusado (confira em 'trocar chaves').");
+  if (resp.status === 403 || resp.status === 404) throw new Error("o token não tem permissão de escrita neste repositório.");
+  if (!resp.ok) throw new Error("GitHub respondeu " + resp.status);
+  return arquivo;
 }
 
 // ---- ordenação (só reorganiza o que já está na tela) ----

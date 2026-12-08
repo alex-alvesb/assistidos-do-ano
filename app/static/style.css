@@ -90,3 +90,12 @@ input:focus, textarea:focus { outline: none; border-color: var(--lima); }
 .modal h2 { font-family: Anton, sans-serif; font-weight: 400; font-size: 32px; text-transform: uppercase; margin: 0 0 8px; line-height: 1; }
 .modal p { margin: 0 0 20px; color: #C9C7C2; line-height: 1.5; }
 .btn-perigo { min-height: 48px; padding: 0 22px; background: var(--laranja); color: var(--preto); border: none; font-family: Anton, sans-serif; font-size: 18px; letter-spacing: 1px; text-transform: uppercase; cursor: pointer; }
+
+/* lista "Quero ver" */
+.adicionar { display: flex; flex-direction: column; gap: 14px; max-width: 760px; margin: 8px 0 32px; }
+.escolhido { display: flex; gap: 14px; align-items: center; background: var(--painel); border: 1px solid var(--borda); padding: 10px 12px; }
+.escolhido[hidden] { display: none; }
+.escolhido .mini { width: 46px; height: 69px; }
+.escolhido strong { display: block; font-size: 16px; }
+.escolhido small { color: var(--cinza); font-size: 12px; }
+.item .selo { align-self: flex-start; }

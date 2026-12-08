@@ -11,7 +11,7 @@
 <body>
 <header class="topo">
   <div class="marca">Assistidos <span>do ano</span></div>
-  <nav class="menu mono"><a href="/" class="atual">Cadastrar</a><a href="/registros">Registros</a></nav>
+  <nav class="menu mono"><a href="/" class="atual">Cadastrar</a><a href="/registros">Registros</a><a href="/lista">Lista</a></nav>
   <div class="status mono">
     <span>localhost:8080</span>
     {% if publicar %}<span class="tag">publicar: ligado</span>{% else %}<span class="tag tag-off">publicar: desligado</span>{% endif %}
@@ -208,8 +208,9 @@ $("salvar").onclick = async () => {
     const r = await fetch("/api/salvar", { method: "POST",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
     const d = await r.json();
+    const lista = d.saiu_da_lista && d.saiu_da_lista.length ? " Saiu da lista \"Quero ver\"." : "";
     if (!r.ok) msg.textContent = "Erro: " + d.erro;
-    else if (d.publicado) { msg.textContent = `✓ ${d.arquivo} publicado (commit ${d.commit}). O site atualiza em ~1 min.`; limpar(); }
+    else if (d.publicado) { msg.textContent = `✓ ${d.arquivo} publicado (commit ${d.commit}). O site atualiza em ~1 min.${lista}`; limpar(); }
     else if (d.aviso) msg.textContent = "⚠ " + d.aviso;
     else { msg.textContent = `✓ ${d.arquivo} salvo (publicação desligada).`; limpar(); }
   } catch (e) {

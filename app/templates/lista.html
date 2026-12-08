@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistidos do ano — lista</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topo">
+  <div class="marca">Assistidos <span>do ano</span></div>
+  <nav class="menu mono"><a href="/">Cadastrar</a><a href="/registros">Registros</a><a href="/lista" class="atual">Lista</a></nav>
+  <div class="status mono">
+    <span>localhost:8080</span>
+    {% if publicar %}<span class="tag">publicar: ligado</span>{% else %}<span class="tag tag-off">publicar: desligado</span>{% endif %}
+  </div>
+</header>
+
+<main class="registros">
+  <div class="mono destaque">// {{ itens | length }} obra(s) na lista</div>
+  <h1>Quero ver</h1>
+
+  {% if not token_ok %}
+  <p class="alerta">TMDB_TOKEN não encontrado. Preencha o arquivo .env e reinicie.</p>
+  {% endif %}
+
+  <section class="adicionar" aria-label="Adicionar à lista">
+    <div class="campo">
+      <label for="busca" class="rotulo">Buscar título (TMDB)</label>
+      <input id="busca" type="search" autocomplete="off" placeholder="ex.: duna, frieren, ruptura">
+      <div id="resultados" class="resultados" hidden></div>
+    </div>
+    <div class="escolhido" id="escolhido" hidden>
+      <span class="mini" id="esc-capa"></span>
+      <span><strong id="esc-titulo"></strong><small class="mono" id="esc-meta"></small></span>
+    </div>
+    <div class="campo">
+      <span class="rotulo">Tipo</span>
+      <div class="pills" id="tipos">
+        <button type="button" data-tipo="filme">Filme</button>
+        <button type="button" data-tipo="serie">Série</button>
+        <button type="button" data-tipo="anime">Anime</button>
+        <button type="button" data-tipo="animacao">Animação</button>
+      </div>
+    </div>
+    <div class="acoes">
+      <button id="adicionar" class="btn-principal" type="button">Adicionar à lista +</button>
+    </div>
+    <p id="mensagem" class="mensagem mono" role="status"></p>
+  </section>
+
+  {% if itens %}
+  <div class="grade" id="grade">
+    {% for i in itens %}
+    <article class="item" data-arquivo="{{ i.arquivo }}" data-titulo="{{ i.titulo }}">
+      <div class="capa {{ 'com-capa' if i.capa }}" {% if i.capa %}style="background-image:url('{{ i.capa }}')"{% endif %}>
+        <button type="button" class="lixeira" aria-label="Tirar {{ i.titulo }} da lista" title="Tirar da lista">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+        </button>
+        <span class="selo mono">{{ i.tipo | upper }}{% if i.formato %} · {{ i.formato | upper }}{% endif %}</span>
+      </div>
+      <div class="mono cinza">{{ i.ano or '' }}{% if i.adicionado_em %} · na lista desde {{ i.adicionado_em[8:10] }}/{{ i.adicionado_em[5:7] }}{% endif %}</div>
+      <div class="card-titulo">{{ i.titulo }}</div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="mono cinza">A lista está vazia. Busque um título acima ou use o botão "+ lista" nas recomendações do site.</p>
+  {% endif %}
+</main>
+
+<dialog id="confirmar" class="modal">
+  <h2>Tirar da lista?</h2>
+  <p><strong id="conf-titulo"></strong> sai da lista "Quero ver". Se você cadastrar como assistido, ele sai sozinho.</p>
+  <div class="acoes">
+    <button type="button" id="conf-sim" class="btn-perigo">Tirar</button>
+    <button type="button" id="conf-nao" class="btn-sec mono">cancelar</button>
+  </div>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const msg = $("mensagem");
+const estado = { item: null, tipo: null };
+
+function marcarTipo() {
+  document.querySelectorAll("#tipos button").forEach(b => b.classList.toggle("ativo", b.dataset.tipo === estado.tipo));
+}
+document.querySelectorAll("#tipos button").forEach(b => b.onclick = () => { estado.tipo = b.dataset.tipo; marcarTipo(); });
+
+// busca no TMDB (mesma do cadastro)
+let espera;
+$("busca").addEventListener("input", (e) => {
+  clearTimeout(espera);
+  const q = e.target.value.trim();
+  if (q.length < 2) { $("resultados").hidden = true; return; }
+  espera = setTimeout(() => buscar(q), 350);
+});
+async function buscar(q) {
+  const dados = await (await fetch("/api/buscar?q=" + encodeURIComponent(q))).json();
+  const box = $("resultados");
+  box.replaceChildren();
+  if (dados.erro) { box.textContent = dados.erro; box.hidden = false; return; }
+  if (!dados.length) { box.textContent = "Nada encontrado."; box.hidden = false; return; }
+  dados.forEach(item => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "resultado";
+    const img = document.createElement("span"); img.className = "mini";
+    if (item.capa) img.style.backgroundImage = `url(${item.capa.replace("/w500/", "/w92/")})`;
+    const txt = document.createElement("span");
+    const s = document.createElement("strong"); s.textContent = item.titulo;
+    const m = document.createElement("small"); m.className = "mono";
+    m.textContent = [item.ano, item.tmdb_tipo === "tv" ? "série" : "filme",
+      item.titulo_original !== item.titulo ? item.titulo_original : null].filter(Boolean).join(" · ");
+    txt.append(s, m); b.append(img, txt);
+    b.onclick = () => escolher(item);
+    box.append(b);
+  });
+  box.hidden = false;
+}
+function escolher(item) {
+  estado.item = item; estado.tipo = item.tipo;
+  $("resultados").hidden = true; $("busca").value = item.titulo;
+  $("esc-capa").style.backgroundImage = item.capa ? `url(${item.capa.replace("/w500/", "/w92/")})` : "";
+  $("esc-titulo").textContent = item.titulo;
+  $("esc-meta").textContent = [item.ano, item.titulo_original !== item.titulo ? item.titulo_original : null].filter(Boolean).join(" · ");
+  $("escolhido").hidden = false;
+  marcarTipo();
+}
+
+$("adicionar").onclick = async () => {
+  if (!estado.item) { msg.textContent = "Escolha um título na busca."; return; }
+  if (!estado.tipo) { msg.textContent = "Escolha o tipo."; return; }
+  $("adicionar").disabled = true; msg.textContent = "adicionando...";
+  try {
+    const r = await fetch("/api/lista", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...estado.item, tipo: estado.tipo }) });
+    const d = await r.json();
+    if (!r.ok) { msg.textContent = "Erro: " + d.erro; return; }
+    msg.textContent = d.publicado ? `✓ adicionado (commit ${d.commit}). Recarregando...`
+      : d.aviso ? "⚠ " + d.aviso : "✓ adicionado (publicação desligada). Recarregando...";
+    setTimeout(() => location.reload(), 1200);
+  } catch (e) {
+    msg.textContent = "Erro de conexão com o app.";
+  } finally {
+    $("adicionar").disabled = false;
+  }
+};
+
+// tirar da lista
+const dialogo = $("confirmar");
+let alvo = null;
+document.querySelectorAll(".lixeira").forEach(b => b.onclick = () => {
+  alvo = b.closest(".item");
+  $("conf-titulo").textContent = alvo.dataset.titulo;
+  dialogo.showModal();
+});
+$("conf-nao").onclick = () => dialogo.close();
+$("conf-sim").onclick = async () => {
+  dialogo.close();
+  if (!alvo) return;
+  const item = alvo;
+  item.classList.add("apagando"); msg.textContent = "tirando da lista...";
+  try {
+    const r = await fetch("/api/lista/" + encodeURIComponent(item.dataset.arquivo), { method: "DELETE" });
+    const d = await r.json();
+    if (!r.ok) { item.classList.remove("apagando"); msg.textContent = "Erro: " + d.erro; return; }
+    item.remove();
+    msg.textContent = d.publicado ? `✓ "${item.dataset.titulo}" saiu da lista (commit ${d.commit}).`
+      : d.aviso ? "⚠ " + d.aviso : `✓ "${item.dataset.titulo}" saiu da lista (publicação desligada).`;
+  } catch (e) {
+    item.classList.remove("apagando"); msg.textContent = "Erro de conexão com o app.";
+  }
+};
+</script>
+</body>
+</html>

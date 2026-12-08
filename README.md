@@ -5,7 +5,8 @@
 
 Diário dos filmes, séries, animes e animações que eu assisto, com nota, capa e temas.
 Cada registro é um arquivo YAML versionado no Git; um pipeline do GitHub Actions valida os dados,
-gera um site estático e publica no GitHub Pages. O site também tem uma página que recomenda o que assistir.
+gera um site estático e publica no GitHub Pages. O site também recomenda o que assistir
+e guarda uma lista do que eu quero ver.
 
 **Site:** https://alex-alvesb.github.io/assistidos-do-ano/
 
@@ -44,6 +45,7 @@ flowchart LR
     D --> P[GitHub Pages]
     P --> R["O que assistir?<br/>roda no navegador"]
     R --> X[(TMDB · AniList · MDBList · OMDb)]
+    R -->|"+ lista (API do GitHub)"| G
 ```
 
 1. **Cadastro** — uma tela em Flask, rodando em Docker no WSL, busca o título no TMDB, mostra a capa,
@@ -54,6 +56,10 @@ flowchart LR
    gera o site com Jinja2 e publica no GitHub Pages. Roda a cada push e toda segunda-feira.
 4. **Recomendação** — página estática que consulta as APIs direto do navegador. As chaves de API ficam
    só no navegador de quem usa (`localStorage`), nunca no repositório.
+5. **Quero ver** — lista de obras para assistir depois (`lista/*.yaml`). Entra pela aba Lista do cadastro
+   ou pelo botão **+ lista** das recomendações, que grava o arquivo pela API do GitHub. As notas
+   (IMDb, Rotten Tomatoes, MyAnimeList) são buscadas no deploy. Quando a obra é cadastrada como
+   assistida, ela sai da lista no mesmo commit.
 
 ## Estrutura
 
@@ -61,10 +67,12 @@ flowchart LR
 |---|---|
 | `app/` | Tela de cadastro (Flask) e lista de registros com opção de apagar. `temas.py` traduz gêneros e palavras-chave do TMDB. |
 | `assistidos/<ano>/` | Os dados: um YAML por título assistido. |
+| `lista/` | A lista "Quero ver": um YAML por obra (`schema_lista.json`). |
 | `schema.json` | Regras dos dados (tipo válido, nota de 0 a 10, temporada, temas...). |
 | `gerador/` | Gera o site estático: uma página por ano, a página Geral e a de recomendação. |
 | `scripts/validar.py` | Confere os YAMLs contra o schema; quebra o pipeline se algo estiver errado. |
 | `scripts/notas_mal.py` | Baixa as notas do MyAnimeList para o site (roda no GitHub Actions). |
+| `scripts/notas_lista.py` | Busca as notas das obras da lista no MDBList, com cache de 7 dias. |
 | `scripts/temas.py` | Preenche ou refaz os temas de todos os registros. |
 | `scripts/corrigir_tmdb.py` | Corrige um registro que ficou com o título ou a capa errada. |
 | `scripts/adicionar_filmes.py` | Adiciona vários filmes de uma vez a partir de uma lista (CSV). |
@@ -113,8 +121,8 @@ python gerador/build.py     # o site fica em _site/
 | Onde | O quê |
 |---|---|
 | `.env` (fora do Git) | `TMDB_TOKEN` e `GITHUB_TOKEN` (fine-grained, só *Contents: read and write* neste repositório) |
-| Secrets do GitHub Actions | `MAL_CLIENT_ID`, usado no deploy para baixar as notas do MyAnimeList |
-| Navegador (`localStorage`) | Chaves do TMDB, MDBList e OMDb da página de recomendação |
+| Secrets do GitHub Actions | `MAL_CLIENT_ID` (notas do MyAnimeList) e `MDBLIST_KEY` (notas da lista "Quero ver") |
+| Navegador (`localStorage`) | Chaves do TMDB, MDBList e OMDb da recomendação e o token do GitHub do botão "+ lista" |
 
 ## Créditos
 

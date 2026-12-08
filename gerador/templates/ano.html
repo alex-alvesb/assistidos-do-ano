@@ -84,6 +84,7 @@ footer{border-top:1px solid var(--borda);color:var(--cinza);font-size:12px;paddi
     <a class="marca" href="{{ raiz }}">Assistidos <span>do ano</span></a>
     <nav class="mono">
       <a href="{{ raiz }}recomendar/">O que assistir?</a>
+      <a href="{{ raiz }}lista/">Quero ver</a>
       <a href="{{ raiz }}geral/" class="{{ 'atual' if geral }}">Geral</a>
       {% for a in anos %}<a href="{{ raiz }}{{ a }}/" class="{{ 'atual' if a == ano and not geral }}">{{ a }}</a>{% endfor %}
     </nav>

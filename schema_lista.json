@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Quero ver",
+  "description": "Uma obra na lista do que quero assistir",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["titulo", "tipo", "adicionado_em"],
+  "properties": {
+    "titulo": {"type": "string", "minLength": 1},
+    "titulo_original": {"type": ["string", "null"]},
+    "tipo": {"enum": ["filme", "serie", "anime", "animacao"]},
+    "formato": {"type": ["string", "null"], "description": "Filme, Série, ONA, OVA... (animes e animações)"},
+    "ano": {"type": ["integer", "null"], "minimum": 1880, "maximum": 2100},
+    "sinopse": {"type": ["string", "null"], "maxLength": 1200},
+    "capa": {"type": ["string", "null"], "pattern": "^https://(image\\.tmdb\\.org|s4\\.anilist\\.co)/"},
+    "tmdb_id": {"type": ["integer", "null"]},
+    "tmdb_tipo": {"enum": ["movie", "tv", null]},
+    "anilist_id": {"type": ["integer", "null"]},
+    "mal_id": {"type": ["integer", "null"]},
+    "temas": {"type": ["array", "null"], "items": {"type": "string"}},
+    "adicionado_em": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+    "origem": {"enum": ["cadastro", "recomendacao", null]}
+  }
+}

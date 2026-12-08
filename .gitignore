@@ -15,3 +15,6 @@ cache_mal/
 
 # lista de títulos para o scripts/adicionar_filmes.py
 lista.csv
+
+# notas da lista "Quero ver" (o GitHub Actions busca no MDBList)
+notas_cache/
